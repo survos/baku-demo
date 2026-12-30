@@ -47,34 +47,95 @@ bin/console baku:check baku-demo-tumble --lint=1:180
 bin/console baku:watch baku-demo-tumble --limit=5
 ```
 
-## Setup
+## Setup from scratch
 
-You need PHP 8.5 or later, Composer, the [Symfony CLI](https://symfony.com/download) and Baku 0.7.5 (`ba --version`
-prints `ba 0.7.5`).
+These steps go from an empty machine to the page. The app was tested on an Apple-silicon Mac (macOS 27) with Baku
+0.7.5; the Baku steps use its own release installer. Baku 0.7.5 also ships for Linux x64 and Windows x64.
+
+### 1. Tools
+
+- PHP 8.5 or later, with the `ctype` and `iconv` extensions (`php -v`)
+- [Composer](https://getcomposer.org/download/) 2
+- The [Symfony CLI](https://symfony.com/download), for `symfony serve`
+- Git
+
+### 2. Baku 0.7.5, pinned
+
+Baku is a warm headless Blender 5.3 with its own Blender inside, so you don't need a separate Blender install. The
+demo needs **0.7.5 exactly**:
+
+- `tumble.blend` was built with Baku 0.7.5 (`ba 0.7.5 (9664773 2026-12-18)`).
+- `scene/tumble.js` is Psychoscript, which Baku's `script.run` runs in 0.7.x. Baku's dev branch replaces Psychoscript
+  with Blood (`ba run`) and drops EEVEE, so neither the build script nor the default `eevee_fast` preset works there.
+
+Install it from the signed GitHub release:
+
+```bash
+curl -fsSL https://github.com/anomalyco/baku/releases/download/v0.7.5/install.sh -o baku-install.sh
+```
+
+Read the script first: it checks an ed25519 signature on the release before unpacking. Then:
+
+```bash
+sh baku-install.sh --version 0.7.5
+```
+
+This installs into `~/.local/share/baku/versions/0.7.5` and links `ba` into `~/.local/bin`. Make sure that directory
+is on your `PATH`, then check the install and start a first session. The first daemon start takes a few seconds:
+
+```bash
+ba --version
+```
+
+```bash
+ba --session setup session.ping && ba --session setup session.shutdown
+```
+
+`ba --version` should print `ba 0.7.5 (9664773 2026-12-18)`.
+
+### 3. The app
+
+Get this repository, then install the PHP dependencies:
+
+```bash
+git clone <this repository> baku-demo && cd baku-demo
+```
 
 ```bash
 composer install
 ```
 
-Point the app at Baku in `.env.local`:
+> **Not yet:** `survos/baku-bundle` (2.47.62) is waiting to be listed on Packagist, so `composer.json` doesn't
+> require it yet. Once it is listed, `composer require survos/baku-bundle:^2.47.62` adds it, and this note goes away.
+
+With the standard install above, the defaults are enough: `BAKU_HOME` stays empty, and the app runs `ba` from `PATH`
+and finds sessions in `~/.baku`. If Baku lives in its own directory instead (a self-contained install with `bin/ba`,
+`runtime/`, `cache/` and `xdg/`), put that directory in `.env.local`:
 
 ```bash
-# A self-contained Baku install (bin/ba, runtime/, cache/, xdg/). Leave it empty to use `ba` on PATH and ~/.baku.
 BAKU_HOME=/path/to/baku
 ```
 
-Then start the server:
+### 4. Run it
 
 ```bash
 symfony serve
 ```
 
 Open the page it prints, usually <https://127.0.0.1:8000/>. The first request starts the session `baku-demo-tumble`
-and opens the scene, which takes about half a second. After that every frame comes from the warm session. To use
-another session name, set `BAKU_DEMO_SESSION`.
+and opens the scene with `Baku::hold()`, which takes about half a second (longer the very first time Baku compiles
+its shaders). After that every frame comes from the warm session. To use another session name, set
+`BAKU_DEMO_SESSION` in `.env.local`.
+
+The console version needs no server:
+
+```bash
+bin/console app:tour
+```
 
 The camera route can render any running session's scene. So outside debug mode it needs `ROLE_ADMIN` (see
-`config/packages/survos_baku.yaml`), and this demo, which has no login, is meant to run in `dev`.
+`config/packages/survos_baku.yaml`), and this demo, which has no login, is meant to run in the `dev` environment it
+ships with.
 
 When you are done, shut the session down:
 
@@ -82,7 +143,7 @@ When you are done, shut the session down:
 ba --session baku-demo-tumble session.shutdown
 ```
 
-An idle session also parks by itself after about 10 minutes.
+An idle session also parks by itself after about 10 minutes, and the next page load wakes it.
 
 ## The scene
 
@@ -105,7 +166,10 @@ The scene comes from source in `scene/`:
 - `scene/finish.js` removes the rigid-body world, so the file carries plain keyframes and no simulation cache.
 
 ```bash
-scene/build.sh    # rebuilds assets/blend/tumble.blend in a throwaway Baku session (about 1 s)
+scene/build.sh    # rebuilds assets/blend/tumble.blend in a throwaway Baku 0.7.5 session (about 1 s)
 ```
+
+You only need this to change the scene. The committed `tumble.blend` was made by this script with Baku 0.7.5
+(`9664773`).
 
 The cameras are `Push` (the film's push-in), `Top` and `Side`.
