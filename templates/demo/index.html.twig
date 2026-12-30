@@ -1,0 +1,185 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Tumble in Baku{% endblock %}
+
+{% block stylesheets %}
+<style>
+    :root { color-scheme: light dark; --ink: #1d1d1f; --muted: #6b6b70; --line: #d9d9de; --panel: #f5f5f7; --accent: #b8452e; }
+    @media (prefers-color-scheme: dark) { :root { --ink: #ececf0; --muted: #9a9aa2; --line: #36363c; --panel: #1c1c20; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.45 system-ui, -apple-system, sans-serif; color: var(--ink); }
+    main { max-width: 1320px; margin: 0 auto; padding: 24px; display: grid; grid-template-columns: minmax(0, 960px) minmax(280px, 1fr); gap: 24px; }
+    header { grid-column: 1 / -1; }
+    h1 { margin: 0 0 4px; font-size: 22px; }
+    h2 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+    .sub { color: var(--muted); margin: 0; }
+    code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .stage { position: relative; aspect-ratio: 16 / 9; background: #222; border-radius: 6px; overflow: hidden; }
+    .stage img { display: block; width: 100%; height: 100%; object-fit: contain; }
+    .stage .busy { position: absolute; top: 10px; right: 12px; font: 12px ui-monospace, monospace; color: #fff; background: rgb(0 0 0 / .55); padding: 2px 8px; border-radius: 4px; opacity: 0; transition: opacity .15s; }
+    .stage.loading .busy { opacity: 1; }
+    .controls { display: grid; grid-template-columns: auto 1fr auto; gap: 10px 14px; align-items: center; margin-top: 14px; }
+    .controls input[type=range] { width: 100%; accent-color: var(--accent); }
+    .controls .frame { font: 600 15px ui-monospace, monospace; min-width: 7ch; text-align: right; }
+    .pickers { grid-column: 1 / -1; display: flex; gap: 18px; flex-wrap: wrap; align-items: center; }
+    .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+    .seg label { padding: 5px 12px; cursor: pointer; border-left: 1px solid var(--line); }
+    .seg label:first-child { border-left: 0; }
+    .seg input { display: none; }
+    .seg input:checked + span { color: var(--accent); font-weight: 600; }
+    button { font: inherit; padding: 5px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); cursor: pointer; }
+    aside section { background: var(--panel); border-radius: 6px; padding: 14px 16px; margin-bottom: 16px; }
+    dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; }
+    dt { color: var(--muted); }
+    dd { margin: 0; }
+    .ok { color: #2e7d4f; font-weight: 600; }
+    .bad { color: var(--accent); font-weight: 600; }
+    ul.findings { margin: 6px 0 0; padding: 0; list-style: none; max-height: 220px; overflow: auto; }
+    ul.findings li { font: 12px/1.5 ui-monospace, monospace; padding: 2px 0; border-top: 1px solid var(--line); }
+    ul.findings .lvl { display: inline-block; min-width: 6ch; color: var(--muted); }
+    pre.watch { margin: 0; height: 260px; overflow: auto; font: 12px/1.5 ui-monospace, monospace; white-space: pre; }
+    .note { color: var(--muted); font-size: 13px; }
+</style>
+{% endblock %}
+
+{% block body %}
+<main data-session="{{ session }}" data-view="{{ path('app_view') }}" data-seek="{{ path('app_seek', {frame: 0}) }}" data-watch="{{ path('app_watch') }}">
+    <header>
+        <h1>Tumble, from a warm Baku session</h1>
+        <p class="sub">Each picture below is <code>render.frame</code> in session <code>{{ session }}</code>, asked for by
+            <code>&lt;twig:baku_camera&gt;</code>. Move the slider; the session renders that frame.</p>
+    </header>
+
+    <div>
+        <div class="stage" id="stage">
+            <div id="camera">{{ include('demo/_camera.html.twig') }}</div>
+            <span class="busy" id="busy">rendering…</span>
+        </div>
+        <div class="controls">
+            <button type="button" id="play">Play</button>
+            <input type="range" id="frame" min="{{ range.start }}" max="{{ range.end }}" value="{{ frame }}" aria-label="Frame">
+            <span class="frame" id="frame-label">f{{ frame }}</span>
+            <div class="pickers">
+                <span class="seg" role="radiogroup" aria-label="Camera">
+                    {% for name, label in cameras %}
+                        <label><input type="radio" name="camera" value="{{ name }}" {{ name == camera ? 'checked' }}><span>{{ label }}</span></label>
+                    {% endfor %}
+                </span>
+                <span class="seg" role="radiogroup" aria-label="Preset">
+                    {% for p, label in {eevee_fast: 'EEVEE', workbench: 'Workbench', wireframe: 'Wireframe'} %}
+                        <label><input type="radio" name="preset" value="{{ p }}" {{ p == preset ? 'checked' }}><span>{{ label }}</span></label>
+                    {% endfor %}
+                </span>
+                <span class="note" id="timing"></span>
+            </div>
+        </div>
+    </div>
+
+    <aside>
+        <section>
+            <h2>Session</h2>
+            <dl>
+                <dt>name</dt><dd><code>{{ session }}</code></dd>
+                <dt>file</dt><dd><code>{{ blend }}</code> ({{ opened ? 'opened now' : 'already held' }}, {{ hold_ms|round }} ms)</dd>
+                <dt>frames</dt><dd>{{ range.start }}–{{ range.end }} at {{ range.fps }} fps</dd>
+            </dl>
+        </section>
+        <section>
+            <h2>baku:check</h2>
+            <p style="margin:0">
+                <span class="{{ check.ok ? 'ok' : 'bad' }}">{{ check.ok ? 'ok' : 'failed' }}</span>,
+                {{ check.findings|length }} finding{{ check.findings|length == 1 ? '' : 's' }}
+                <span class="note">(scene.validate{{ check.lint is defined ? ' + scene.lint ' ~ range.start ~ ':' ~ range.end }}, {{ check_ms|round }} ms)</span>
+            </p>
+            {% if check.findings %}
+                <ul class="findings">
+                    {% for f in check.findings %}
+                        <li><span class="lvl">{{ f.level }}</span> {{ f.source }} {{ f.code }} {{ f.message }}{% if f.subject %} <em>({{ f.subject }})</em>{% endif %}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+        </section>
+        <section>
+            <h2>baku:watch</h2>
+            <pre class="watch" id="watch"></pre>
+            <p class="note" style="margin:6px 0 0">session.watch over the session socket; the slider seeks with <code>scene.set_frame</code>.</p>
+        </section>
+    </aside>
+</main>
+
+<script>
+(() => {
+    const main = document.querySelector('main');
+    const slider = document.getElementById('frame');
+    const label = document.getElementById('frame-label');
+    const stage = document.getElementById('stage');
+    const holder = document.getElementById('camera');
+    const timing = document.getElementById('timing');
+    const watch = document.getElementById('watch');
+    const playBtn = document.getElementById('play');
+    const pick = (name) => document.querySelector(`input[name=${name}]:checked`).value;
+
+    let wanted = null, busy = false, playing = false;
+
+    // Ask the server for the baku_camera component markup for this frame, then swap its <img> in once the session
+    // has rendered it. Only the latest request matters: frames skipped while one renders are dropped.
+    async function show() {
+        if (busy || wanted === null) return;
+        const q = wanted; wanted = null; busy = true;
+        stage.classList.add('loading');
+        const t = performance.now();
+        try {
+            const html = await (await fetch(`${main.dataset.view}?${new URLSearchParams(q)}`)).text();
+            const tpl = document.createElement('template');
+            tpl.innerHTML = html.trim();
+            const img = document.importNode(tpl.content, true).querySelector('img'); // adopted, so it starts loading
+            await img.decode();
+            holder.replaceChildren(img);
+            timing.textContent = `f${q.frame} ${q.camera}: ${Math.round(performance.now() - t)} ms`;
+        } catch (e) {
+            timing.textContent = `f${q.frame}: render failed`;
+        } finally {
+            busy = false;
+            stage.classList.remove('loading');
+            if (wanted) show(); else if (playing) step();
+        }
+    }
+
+    function request() {
+        const frame = slider.value;
+        label.textContent = `f${frame}`;
+        wanted = { frame, camera: pick('camera'), preset: pick('preset') };
+        show();
+    }
+
+    let seekTimer;
+    function seek() {
+        clearTimeout(seekTimer);
+        seekTimer = setTimeout(() => fetch(main.dataset.seek.replace(/0$/, slider.value), { method: 'POST' }), 40);
+    }
+
+    function step() {
+        if (+slider.value >= +slider.max) { playing = false; playBtn.textContent = 'Play'; return; }
+        slider.value = Math.min(+slider.max, +slider.value + 3);
+        request(); seek();
+    }
+
+    slider.addEventListener('input', () => { request(); seek(); });
+    document.querySelectorAll('input[type=radio]').forEach((r) => r.addEventListener('change', request));
+    playBtn.addEventListener('click', () => {
+        playing = !playing;
+        playBtn.textContent = playing ? 'Pause' : 'Play';
+        if (playing) { if (+slider.value >= +slider.max) slider.value = slider.min; step(); }
+    });
+
+    const lines = [];
+    const feed = new EventSource(main.dataset.watch);
+    feed.onmessage = (e) => {
+        lines.push(e.data);
+        if (lines.length > 200) lines.shift();
+        watch.textContent = lines.join('\n');
+        watch.scrollTop = watch.scrollHeight;
+    };
+})();
+</script>
+{% endblock %}

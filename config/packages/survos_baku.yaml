@@ -1,0 +1,9 @@
+survos_baku:
+    home: '%env(default::BAKU_HOME)%'          # a self-contained Baku 0.7.5 install; empty uses `ba` on PATH and ~/.baku
+    output_dir: '%kernel.project_dir%/var/baku'
+    camera:
+        role: ROLE_ADMIN                       # outside debug mode the camera route needs this role
+        preset: eevee_fast
+        width: 960
+        height: 540
+        max_age: 300                           # a frame of a baked scene doesn't change: reuse it for 5 minutes
