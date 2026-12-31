@@ -101,6 +101,6 @@ final class DemoController extends AbstractController
     /** @param array{start: int, end: int} $range */
     private function frame(Request $request, array $range): int
     {
-        return max($range['start'], min($range['end'], $request->query->getInt('frame', 100)));
+        return max($range['start'], min($range['end'], $request->query->getInt('frame', intdiv($range['start'] + $range['end'], 2))));
     }
 }

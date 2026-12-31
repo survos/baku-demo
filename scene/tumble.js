@@ -1,12 +1,19 @@
 // Tumble, rebuilt as a Blender scene for Baku (Psychoscript, run with `ba script.run --path scene/tumble.js`).
 //
-// The layout follows Bloodshot's films/tumble/tumble.blood: 16 boxes and balls with glossy, matte or metallic
-// glazes drop into a low wooden tray on a concrete floor, over 6 s of real gravity, with a slow push-in camera.
+// It started from Bloodshot's films/tumble/tumble.blood (16 pieces, 6 s) and grew into a stress test: 150 boxes,
+// slabs, bars, balls, cylinders, pyramids and wedges, each with its own size, colour and finish (matte to mirror
+// metal), drop into a low wooden tray on a concrete floor over a minute of real gravity, faster as it goes, until the
+// pile spills over the walls. A slow push-in camera.
+//
+// A piece waits as a kinematic body parked under the floor (no camera sees it there). Three frames before its drop
+// it jumps to its spot above the tray and holds still, then its kinematic flag goes off and gravity takes it, so it
+// starts from rest.
 // Bloodshot is Y-up; Blender is Z-up, so a Bloodshot point (x, y, z) lands at Blender (x, -z, y).
 // Run it in a fresh scene (session.reset), then rigid.solve keys every frame.
 
-const COUNT = 16;
-const SECONDS = 6.0;
+const COUNT = 150;
+const SECONDS = 60.0;
+const LAST_DROP = 54.0; // seconds; the last piece still has time to settle
 const FPS = 30;
 const TRAY_X = 3.0;
 const TRAY_Z = 2.4;
@@ -116,41 +123,76 @@ for (let k = 0; k < 4; k++) {
 }
 
 // The pieces.
-const palette = [[0.62, 0.16, 0.10], [0.85, 0.62, 0.18], [0.16, 0.34, 0.52], [0.80, 0.78, 0.72], [0.20, 0.42, 0.30]];
-const glazes = ['Glossy', 'Matte', 'Metal'];
+// Every piece gets its own colour and finish: a hue anywhere on the wheel, and a point between chalky matte and
+// mirror metal (matte, clear-coated gloss or metal, each with its own roughness).
+function hsv(h, sat, v) {
+  const f = (n) => { const k = (n + h * 6) % 6; return v - v * sat * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return [f(5), f(3), f(1)];
+}
+function pieceMaterial(i) {
+  const colour = hsv(hash01(i, 20), 0.30 + 0.55 * hash01(i, 21), 0.35 + 0.55 * hash01(i, 22));
+  const finish = hash01(i, 23), r = hash01(i, 24);
+  const name = `Finish${String(i).padStart(3, '0')}`;
+  if (finish < 0.35) return material(name, { albedo: colour, roughness: 0.6 + 0.35 * r });
+  if (finish < 0.68) return material(name, { albedo: colour, roughness: 0.2 + 0.3 * r, coat: 0.5 + 0.5 * hash01(i, 25), coat_roughness: 0.02 + 0.1 * r });
+  return material(name, {
+    albedo: [colour[0] * 0.5 + 0.45, colour[1] * 0.5 + 0.42, colour[2] * 0.5 + 0.38], metallic: 1, roughness: 0.04 + 0.4 * r,
+  });
+}
+
+// A triangular prism (a wedge): a box cut corner to corner, w wide, d deep, h high.
+function wedgeMesh(name, w, d, h) {
+  const x = w / 2, y = d / 2, z = h / 2;
+  const v = [[-x, -y, -z], [x, -y, -z], [-x, -y, z], [-x, y, -z], [x, y, -z], [-x, y, z]];
+  const f = [[0, 1, 2], [3, 5, 4], [0, 3, 4, 1], [0, 2, 5, 3], [1, 4, 5, 2]];
+  const me = D.meshes.new(name);
+  me.from_pydata(v, [], f);
+  me.update();
+  return me;
+}
+
+// Drop times: piece 0 falls at frame 1, the rest arrive ever faster up to LAST_DROP.
+const dropFrame = (i) => i === 0 ? 1 : Math.round(1 + FPS * (1.0 + (LAST_DROP - 1.0) * Math.pow(i / (COUNT - 1), 0.7)));
+
+function constantCurve(act, ob, path, index, points) {
+  const fc = act.fcurve_ensure_for_datablock(ob, path, { index });
+  fc.keyframe_points.add(points.length / 2);
+  fc.keyframe_points.foreach_set('co', points);
+  for (const kp of fc.keyframe_points) kp.interpolation = 'CONSTANT';
+  fc.update();
+}
 for (let i = 0; i < COUNT; i++) {
   const hero = i === 0;
+  // Mostly small pieces, a few big ones; boxes run from cubes to slabs and bars.
+  const scale = hero ? 1 : 0.45 + 1.1 * Math.pow(hash01(i, 14), 1.6);
   const size = hero ? [0.5, 0.5, 0.5]
-    : [0.22 + 0.3 * hash01(i, 1), 0.18 + 0.25 * hash01(i, 2), 0.22 + 0.3 * hash01(i, 3)];
+    : [(0.14 + 0.28 * hash01(i, 1)) * scale, (0.08 + 0.28 * hash01(i, 2)) * scale, (0.14 + 0.28 * hash01(i, 3)) * scale];
   const at = hero ? [0, 2.2, 0]
-    : [1.2 * (hash01(i, 4) - 0.5), 3.0 + 0.9 * i, 1.0 * (hash01(i, 5) - 0.5)];
+    : [2.0 * (hash01(i, 4) - 0.5), 2.4 + 0.6 * hash01(i, 10), 1.6 * (hash01(i, 5) - 0.5)];
   let axis = [hash01(i, 6) - 0.5, hash01(i, 7) - 0.5, hash01(i, 8) - 0.5];
   const len = Math.hypot(axis[0], axis[1], axis[2]);
   axis = B(axis[0] / len, axis[1] / len, axis[2] / len);
   const turn = hero ? 0.75 : 3.1 * hash01(i, 9);
-  const ball = !hero && i % 3 === 0;
-  const radius = 0.12 + 0.1 * hash01(i, 13);
+  const kinds = ['Ball', 'Box', 'Box', 'Can', 'Pyramid', 'Wedge'];
+  const kind = hero ? 'Box' : kinds[Math.floor(kinds.length * hash01(i, 11))];
+  const ball = kind === 'Ball';
+  const radius = (0.08 + 0.08 * hash01(i, 13)) * scale;
+  const mat = pieceMaterial(i);
 
-  const colour = palette[(i * 3) % 5];
-  const glaze = i % 3;
-  const mat = glaze === 0
-    ? material(`Piece${i}-${glazes[glaze]}`, { albedo: colour, roughness: 0.3, coat: 0.8, coat_roughness: 0.05 })
-    : glaze === 1
-      ? material(`Piece${i}-${glazes[glaze]}`, { albedo: colour, roughness: 0.9 })
-      : material(`Piece${i}-${glazes[glaze]}`, {
-        albedo: [colour[0] * 0.5 + 0.45, colour[1] * 0.5 + 0.42, colour[2] * 0.5 + 0.38], metallic: 1, roughness: 0.22,
-      });
-
-  const name = (ball ? 'Ball' : 'Box') + String(i).padStart(2, '0');
+  const name = kind + String(i).padStart(3, '0');
   let ob;
-  if (ball) {
-    bpy.ops.mesh.primitive_uv_sphere_add({ radius, segments: 32, ring_count: 16, location: [0, 0, 0] });
+  if (kind === 'Ball' || kind === 'Can' || kind === 'Pyramid') {
+    if (ball) bpy.ops.mesh.primitive_uv_sphere_add({ radius, segments: 24, ring_count: 12, location: [0, 0, 0] });
+    else if (kind === 'Can') bpy.ops.mesh.primitive_cylinder_add({ radius: radius * 0.9, depth: size[1] * 1.6, vertices: 24, location: [0, 0, 0] });
+    else bpy.ops.mesh.primitive_cone_add({ vertices: 4, radius1: size[0] * 0.75, radius2: 0, depth: size[0] * 1.1, location: [0, 0, 0] });
     ob = C.active_object;
     ob.name = name;
     ob.data.name = name;
-    for (const poly of ob.data.polygons) poly.use_smooth = true;
+    if (ball) for (const poly of ob.data.polygons) poly.use_smooth = true;
     for (const c of ob.users_collection) c.objects.unlink(ob);
     pieces.objects.link(ob);
+  } else if (kind === 'Wedge') {
+    ob = link(D.objects.new(name, wedgeMesh(name, size[0], size[2], size[1] * 1.4)), pieces);
   } else {
     ob = link(D.objects.new(name, boxMesh(name, size[0], size[2], size[1])), pieces);
     bevel(ob, 0.012);
@@ -160,11 +202,33 @@ for (let i = 0; i < COUNT; i++) {
   ob.rotation_mode = 'AXIS_ANGLE';
   ob.rotation_axis_angle = [turn, axis[0], axis[1], axis[2]];
   ob.rotation_mode = 'XYZ';
-  const volume = ball ? 4.19 * radius ** 3 : size[0] * size[1] * size[2];
+  const volume = {
+    Ball: 4.19 * radius ** 3,
+    Can: 3.14 * (radius * 0.9) ** 2 * size[1] * 1.6,
+    Pyramid: 2 * (size[0] * 0.75) ** 2 * size[0] * 1.1 / 3,
+    Wedge: 0.5 * size[0] * size[2] * size[1] * 1.4,
+    Box: size[0] * size[1] * size[2],
+  }[kind];
   rigid(ob, {
-    shape: ball ? 'SPHERE' : 'BOX', mass: 32 * volume,
-    friction: ball ? 0.8 : 0.45, restitution: ball ? 0.6 : 0.25,
+    shape: { Ball: 'SPHERE', Can: 'CYLINDER', Box: 'BOX', Pyramid: 'CONVEX_HULL', Wedge: 'CONVEX_HULL' }[kind],
+    mass: 32 * volume,
+    friction: ball ? 0.8 : 0.5, restitution: { Ball: 0.6, Can: 0.35 }[kind] ?? 0.25,
   });
+
+  // Park it under the floor until its drop: a 15-wide grid, 0.8 m apart, 3 m down.
+  const drop = dropFrame(i);
+  if (drop > 1) {
+    const park = [-6 + 0.8 * (i % 15), -6 + 0.8 * Math.floor(i / 15), -3];
+    const there = ob.location;
+    ob.rigid_body.kinematic = true;
+    ob.animation_data_create();
+    const a = D.actions.new(name + '-Wait');
+    ob.animation_data.action = a;
+    const hold = Math.max(2, drop - 3);
+    for (let k = 0; k < 3; k++) constantCurve(a, ob, 'location', k, [1, park[k], hold, there[k]]);
+    constantCurve(a, ob, 'rigid_body.kinematic', 0, [1, 1, drop, 0]);
+    ob.location = park;
+  }
 }
 
 // Lights: a warm key card and a cool fill, as in the Bloodshot film.

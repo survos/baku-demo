@@ -14,7 +14,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  * scene.set_frame while session.watch prints a line per change.
  *
  *   bin/console app:tour
- *   bin/console app:tour --frames=1,30,60,120,180 --no-lint
+ *   bin/console app:tour --frames=1,450,900,1350,1800 --no-lint
  */
 #[AsCommand('app:tour', 'Open Tumble in a warm Baku session, check it, and watch it while seeking')]
 final readonly class TourCommand
@@ -25,7 +25,7 @@ final readonly class TourCommand
 
     public function __invoke(
         SymfonyStyle $io,
-        #[Option('Frames to seek to, comma-separated')] string $frames = '1,36,72,108,144,180',
+        #[Option('Frames to seek to, comma-separated (default: six across the scene)')] ?string $frames = null,
         #[Option('Skip scene.lint (scene.validate still runs)')] bool $noLint = false,
     ): int {
         $io->title('Tumble in Baku session "'.$this->tumble->session.'"');
@@ -48,14 +48,16 @@ final readonly class TourCommand
         $io->writeln('<info>3. watch</info> session.watch, seeking with scene.set_frame');
         $watch = $this->tumble->watch(30);
         $io->writeln('   snapshot  '.$watch->current());
-        foreach (array_map('intval', explode(',', $frames)) as $frame) {
+        $seeks = null !== $frames ? array_map('intval', explode(',', $frames))
+            : array_map(static fn (int $k): int => (int) round($range['start'] + $k * ($range['end'] - $range['start']) / 5), range(0, 5));
+        foreach ($seeks as $frame) {
             $t = microtime(true);
             $this->tumble->seek($frame);
             $watch->next();
             if (!$watch->valid()) {
                 break;
             }
-            $io->writeln(sprintf('   seek %3d  %s  (%.1f ms)', $frame, $watch->current(), 1000 * (microtime(true) - $t)));
+            $io->writeln(sprintf('   seek %4d  %s  (%.1f ms)', $frame, $watch->current(), 1000 * (microtime(true) - $t)));
         }
 
         return 0;

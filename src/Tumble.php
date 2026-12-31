@@ -9,6 +9,7 @@ use Survos\Baku\BakuSocket;
 use Survos\Baku\SceneState;
 use Survos\BakuBundle\SceneCheck;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Contracts\Cache\CacheInterface;
 
 /**
  * The one scene this demo shows: assets/blend/tumble.blend, held by a warm Baku session.
@@ -22,6 +23,7 @@ final readonly class Tumble
         private Baku $baku,
         private BakuSocket $socket,
         private SceneCheck $sceneCheck,
+        private CacheInterface $cache,
         #[Autowire('%env(BAKU_DEMO_SESSION)%')] public string $session,
         #[Autowire('%kernel.project_dir%/assets/blend/tumble.blend')] public string $blend,
     ) {
@@ -49,7 +51,22 @@ final readonly class Tumble
     }
 
     /** scene.validate plus scene.lint over the given frames, flattened into findings (SceneCheck). */
-    public function check(?string $lint = '1:180'): array
+    public function check(?string $lint = null): array
+    {
+        // scene.lint over a minute of 150 pieces takes about 14 s, and its answer only changes with the file, so keep
+        // it per .blend (size and mtime) and lint range. `cached` says whether this answer came from the cache.
+        $key = 'tumble-check-'.md5(implode('|', [filesize($this->blend), filemtime($this->blend), $lint ?? '-']));
+        $fresh = false;
+        $r = $this->cache->get($key, function () use ($lint, &$fresh): array {
+            $fresh = true;
+
+            return $this->runCheck($lint);
+        });
+
+        return $r + ['cached' => !$fresh];
+    }
+
+    private function runCheck(?string $lint): array
     {
         $r = $this->sceneCheck->scene($this->session, $lint);
         // scene.lint findings carry no message: SceneCheck falls back to the finding as JSON. Say it in words.

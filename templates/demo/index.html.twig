@@ -109,7 +109,7 @@
             <p style="margin:0">
                 <span class="{{ check.ok ? 'ok' : 'bad' }}">{{ check.ok ? 'ok' : 'failed' }}</span>,
                 {{ check.findings|length }} finding{{ check.findings|length == 1 ? '' : 's' }}
-                <span class="note">(scene.validate{{ check.lint is defined ? ' + scene.lint ' ~ range.start ~ ':' ~ range.end }}, {{ check_ms|round }} ms)</span>
+                <span class="note">(scene.validate{{ check.lint is defined ? ' + scene.lint ' ~ range.start ~ ':' ~ range.end }}, {{ check.cached ? 'cached; this file was checked before' : check_ms|round ~ ' ms' }})</span>
             </p>
             {% if check.findings %}
                 <ul class="findings">

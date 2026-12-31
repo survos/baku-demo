@@ -4,23 +4,30 @@ A small Symfony app that drives [Baku](https://github.com/anomalyco/baku), the w
 a session's own socket, through [`survos/baku-bundle`](https://packagist.org/packages/survos/baku-bundle).
 It has no database, no Forgejo and no Lantern, just one scene and one page.
 
-![The demo page: a Tumble frame rendered by the warm session, the frame slider, camera and preset pickers, baku:check findings and the baku:watch feed](docs/screenshot.jpg)
+![The demo page: the program monitor and one live monitor per camera, all rendered by the warm session, with the frame slider, baku:check findings and the baku:watch feed](docs/screenshot.jpg)
 
 ## What it shows
 
-- **`<twig:baku_camera>`.** Each picture is an `<img>` that the bundle's `/baku/camera/{session}.png` route fills by
-  calling `render.frame` in the warm session. Moving the slider asks `/view` for a freshly rendered component with
-  the new `frame`, `camera` and `preset`, and swaps it in. An EEVEE frame at 960×540 takes about 100–200 ms. A
-  workbench frame takes less.
+- **`<twig:baku_camera>`, as an AV room.** Each picture is an `<img>` that the bundle's `/baku/camera/{session}.png`
+  route fills by calling `render.frame` in the warm session. The program monitor shows the live camera at 960×540,
+  and below it one 320×180 monitor per camera follows the same frame. Click a monitor, or press 1–3, to cut to it:
+  its picture goes up at once and the full frame follows. Each monitor starts as a component in the page, and the
+  script only changes the frame, camera and preset in its URL. Renders run one at a time, program first. An EEVEE
+  frame at 960×540 takes about 120–200 ms with the whole pile in view; workbench is faster.
+- **Play, on a clock.** Play follows real time (or ¼× and ½×), so slow renders drop frames instead of slowing the
+  film, and frames the bundle has already rendered (it keeps them five minutes) don't speed it up. Space plays and
+  pauses.
 - **`Baku::hold()`.** The page and `app:tour` open `assets/blend/tumble.blend` in the session `baku-demo-tumble`
   only when the session holds another file or the .blend changed. Otherwise that takes a few milliseconds.
-- **`baku:check`.** `scene.validate` plus `scene.lint` over frames 1–180, flattened into findings by `SceneCheck`.
-  The lint finds a few millimetres of interpenetration, and up to 27 mm in one case. That happens at the moments of
-  impact in the physics bake. Those are real findings, not fixtures.
+- **`baku:check`.** `scene.validate` plus `scene.lint` over all 1800 frames, flattened into findings by `SceneCheck`.
+  The lint takes about 14 s over 150 pieces, so the page keeps the answer per `.blend` (size and modification time):
+  the first load after a rebuild waits for it, later ones don't. It reports the 20 deepest overlaps, up to 79 mm,
+  mostly where the pile shifts under new arrivals around 30 s. Those are real findings from the physics bake, not
+  fixtures.
 - **`baku:watch`.** `session.watch` streams to the page as server-sent events, one line per change. The slider also
   seeks the session with `scene.set_frame`, so each move prints a line such as
-  `r3 f36  +0 ~16 -0  camera Push  Ball03, Ball06, …` (revision, frame, added, changed, removed). A seek takes about
-  0.5 ms.
+  `r4 f721  +0 ~46 -0  camera Push  Ball006, Ball011, …` (revision, frame, added, changed, removed): the changed
+  count grows as pieces arrive, up to all 150. A seek takes about 3 ms.
 
 The same steps, in the console:
 
@@ -29,21 +36,21 @@ bin/console app:tour
 ```
 
 ```
-1. hold  opened tumble.blend in 517 ms; frames 1-180 at 30 fps
-2. check ok, 20 finding(s) in 336 ms
-   error   lint     clipping: 26.8 mm deep, frames 46–47 (Box08 × Box10)
+1. hold  opened tumble.blend in 201 ms; frames 1-1800 at 30 fps
+2. check ok, 20 finding(s) in 14026 ms
+   error   lint     clipping: 79.1 mm deep, frames 918–930, hidden from camera (Box035 × Can040)
    …
 3. watch session.watch, seeking with scene.set_frame
-   snapshot  r1 f1  +21 ~0 -0  camera Push
-   seek  36  r3 f36  +0 ~16 -0  camera Push  Ball03, Ball06, Ball09, Ball12, Ball15, Box00 …  (0.6 ms)
-   …
+   snapshot  r1 f1  +155 ~0 -0  camera Push
+   seek  721  r4 f721  +0 ~46 -0  camera Push  Ball006, Ball011, Ball013, Ball018, Ball020, Ball025 …  (2.7 ms)
+   seek 1800  r7 f1800  +0 ~150 -0  camera Push  Ball006, Ball011, Ball013, Ball018, Ball020, Ball025 …  (2.8 ms)
 ```
 
 The bundle's own commands work on the same session too:
 
 ```bash
 bin/console baku:sessions
-bin/console baku:check baku-demo-tumble --lint=1:180
+bin/console baku:check baku-demo-tumble --lint=1:1800
 bin/console baku:watch baku-demo-tumble --limit=5
 ```
 
@@ -126,8 +133,9 @@ symfony serve
 ```
 
 Open the page it prints, usually <https://127.0.0.1:8000/>. The first request starts the session `baku-demo-tumble`
-and opens the scene with `Baku::hold()`, which takes about half a second (longer the very first time Baku compiles
-its shaders). After that every frame comes from the warm session. To use another session name, set
+and opens the scene with `Baku::hold()`, which takes a fraction of a second (longer the very first time Baku compiles
+its shaders), then runs the scene check, about 14 s the first time. After that every frame comes from the warm
+session. To use another session name, set
 `BAKU_DEMO_SESSION` in `.env.local`.
 
 The console version needs no server:
@@ -150,29 +158,31 @@ An idle session also parks by itself after about 10 minutes, and the next page l
 
 ## The scene
 
-`assets/blend/tumble.blend` (about 370 KB) is a **Baku rebuild of Bloodshot's Tumble film, not Bloodshot's own
-renderer.** Bloodshot is a Blood-native path tracer with no link to Baku, so its film can't be rendered over the RPC.
-The layout comes from `films/tumble/tumble.blood`:
+`assets/blend/tumble.blend` (about 14 MB) started as a **Baku rebuild of Bloodshot's Tumble film, not Bloodshot's
+own renderer.** Bloodshot is a Blood-native path tracer with no link to Baku, so its film can't be rendered over the
+RPC. The tray, floor, lights, glazes and push-in camera come from `films/tumble/tumble.blood`. The rest grew into a
+stress test of rigid-body physics in a warm session:
 
-- 16 boxes and balls, placed by the same deterministic `hash01`, in glossy, matte and metallic glazes.
-- A low wooden tray on a concrete floor.
-- 6 s of real gravity at 30 fps.
-- The slow push-in camera.
+- 150 pieces: boxes from cubes to slabs and bars, balls, cylinders, pyramids and wedges. Each has its own size
+  (mostly small, a few big), colour, and finish anywhere from chalky matte through clear-coated gloss to mirror
+  metal.
+- They drop into a low wooden tray on a concrete floor over a minute (1800 frames at 30 fps), slowly at first and
+  faster as it goes, until the pile spills over the walls and pieces bounce out across the floor.
+- A piece waits as a kinematic body under the floor, where no camera sees it. Three frames before its drop it jumps
+  to its spot above the tray and holds still; then it is released, so it falls from rest.
+- The cameras are `Push` (the film's slow push-in, now over the whole minute), `Top` and `Side`.
 
-Blender's Bullet solver bakes the physics instead of Bloodshot's, so the pieces land differently. The pieces start
-without Bloodshot's initial spin, and the sound is left out.
+Blender's Bullet solver bakes the physics, and the sound is left out.
 
 The scene comes from source in `scene/`:
 
 - `scene/tumble.js` builds the scene in Psychoscript, Baku's bpy-in-JavaScript.
-- `rigid.solve` (Bullet, `quality` preset, `to_keyframes`) keys every piece on every frame.
+- `rigid.solve` (Bullet, `quality` preset, `to_keyframes`) keys every piece on every frame: about 1.6 million keys.
 - `scene/finish.js` removes the rigid-body world, so the file carries plain keyframes and no simulation cache.
 
 ```bash
-scene/build.sh    # rebuilds assets/blend/tumble.blend in a throwaway Baku 0.7.5 session (about 1 s)
+scene/build.sh    # rebuilds assets/blend/tumble.blend in a throwaway Baku 0.7.5 session (about 70 s)
 ```
 
 You only need this to change the scene. The committed `tumble.blend` was made by this script with Baku 0.7.5
 (`9664773`).
-
-The cameras are `Push` (the film's push-in), `Top` and `Side`.
