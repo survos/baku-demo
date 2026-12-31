@@ -186,3 +186,30 @@ scene/build.sh    # rebuilds assets/blend/tumble.blend in a throwaway Baku 0.7.5
 
 You only need this to change the scene. The committed `tumble.blend` was made by this script with Baku 0.7.5
 (`9664773`).
+
+## The same scene on Baku dev, in Blood
+
+`scene/tumble.blood` is the same minute ported to Blood 0.0.26 for Baku's dev build (`f6b4974`). Baku's own GPU rigid
+solver replaces Blender's Bullet, and Cycles replaces EEVEE, which dev doesn't have. The page above still runs on
+0.7.5, so this file is only for comparison:
+
+```bash
+ba run scene/tumble.blood --session blood-tumble
+```
+
+Dev's solver starts every body at frame 0 and refuses keyed dynamic bodies
+([anomalyco/baku#742](https://github.com/anomalyco/baku/issues/742)). So each piece waits on its own hidden shelf above
+the tray, and the shelf drops away at the piece's drop time. Cans collide as capsules, because a 24-sided hull goes over
+the solver's budget ([anomalyco/baku#743](https://github.com/anomalyco/baku/issues/743)).
+
+Measured on the same Mac (2026-12-30):
+
+| | 0.7.5, Psychoscript and Bullet | dev, Blood and Baku's GPU solver |
+|---|---|---|
+| Build and solve, 150 pieces, 1800 frames | about 72 s | about 126 s (compiling took 0.2 s) |
+| Saved `.blend` | 14 MB | 35 MB |
+| Workbench frame, 960×540 | (not measured) | 60–67 ms warm |
+| Fast frame, 960×540 | EEVEE: 120–200 ms | Cycles at 16 samples: 1.6 s |
+
+The dev scene also has 150 hidden shelves and its waiting grid is wider than the tray, so more pieces land on the
+floor. Dev also has no `scene.set_frame`, which this app's watch feed uses to seek.
