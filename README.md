@@ -212,4 +212,6 @@ Measured on the same Mac (2026-12-30):
 | Fast frame, 960×540 | EEVEE: 120–200 ms | Cycles at 16 samples: 1.6 s |
 
 The dev scene also has 150 hidden shelves and its waiting grid is wider than the tray, so more pieces land on the
-floor. Dev also has no `scene.set_frame`, which this app's watch feed uses to seek.
+floor. On dev the app's socket client can still watch and snapshot a session, but `scene.set_frame`, which the slider
+uses to seek, was removed on purpose; the replacement is asked about in
+[anomalyco/baku#745](https://github.com/anomalyco/baku/issues/745).
