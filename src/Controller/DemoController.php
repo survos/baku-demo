@@ -101,7 +101,8 @@ final class DemoController extends AbstractController
             return $this->render('demo/parked.html.twig', ['session' => $session, 'drivable' => $this->desk->drivable($session)]);
         }
 
-        return $this->render('demo/scene.html.twig', ['session' => $session, 'scene' => $scene, 'drivable' => $this->desk->drivable($session)]);
+        return $this->render('demo/scene.html.twig', ['session' => $session, 'scene' => $scene, 'drivable' => $this->desk->drivable($session),
+            'entities' => $this->desk->entities($session, $scene), 'kinds' => \App\Desk::KINDS]);
     }
 
     /** One object in detail (scene.object_inspect), as HTML for the scene page's side panel. */
@@ -116,6 +117,21 @@ final class DemoController extends AbstractController
         }
 
         return $this->render('demo/_object.html.twig', ['session' => $session, 'o' => $o, 'name' => $name, 'drivable' => $this->desk->drivable($session)]);
+    }
+
+    /** A workbench picture framed on one catalog entity (a char:, prop: or location: collection). */
+    #[Route('/s/{session}/entity.png', name: 'app_entity_picture', methods: ['GET'])]
+    public function entityPicture(string $session, Request $request): Response
+    {
+        $this->guard($session);
+        $path = $this->desk->entityPicture($session, (string) $request->query->get('name'));
+        if (null === $path) {
+            throw $this->createNotFoundException('No picture for that entity: it never renders, or the name is not in this scene.');
+        }
+        $r = new \Symfony\Component\HttpFoundation\BinaryFileResponse($path);
+        $r->setMaxAge(300);
+
+        return $r;
     }
 
     /** The monitor wall for one of this app's sessions. */

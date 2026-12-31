@@ -32,6 +32,22 @@
     .cam .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .cam .name { font: 12px ui-monospace, monospace; margin-top: 4px; overflow-wrap: anywhere; }
     .values { display: flex; flex-wrap: wrap; gap: 4px; }
+    .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: -4px 0 12px; flex-wrap: wrap; }
+    .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 6px 12px; color: var(--muted); }
+    .tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+    .tabs button .n { font: 12px ui-monospace, monospace; color: var(--muted); margin-left: 4px; }
+    .ents { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+    .ent { background: var(--bg, transparent); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; }
+    .ent .pic { aspect-ratio: 8 / 5; background: #2a2a2e; }
+    .ent .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .ent .body { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
+    .ent .title { font-weight: 600; }
+    .ent .id { font: 12px ui-monospace, monospace; color: var(--accent); }
+    .ent .desc { font-size: 13px; }
+    .ent dl { font-size: 12px; }
+    .ent .acts { display: flex; gap: 6px; margin-top: auto; padding-top: 6px; flex-wrap: wrap; }
+    .ent .acts .button, .ent .acts button { font-size: 12px; padding: 2px 8px; }
+    .tree details.flash > summary { background: var(--accent); color: #fff; border-radius: 3px; }
 </style>
 {% endblock %}
 
@@ -64,16 +80,20 @@
         <h2>Cameras · {{ scene.cameras|length }}</h2>
         <div class="cams">
             {% for c in scene.camera_rows %}
-                {% set href = mine ? path('app_room', {session: session, camera: c.name}) : '#' %}
-                <a class="cam" href="{{ href }}" title="lens {{ c.lens }} mm{{ c.name == scene.camera ? ', the scene camera' }}">
+                {# a shot camera is previewed at the start of its first shot #}
+                {% set first = scene.shots|filter(s => s.camera == c.name)|first %}
+                {% set at = first ? first.frame_start : scene.frame %}
+                {% set href = mine ? path('app_room', {session: session, camera: c.name, frame: at}) : '#' %}
+                <a class="cam" href="{{ href }}" title="lens {{ c.lens|round(1) }} mm{{ c.name == scene.camera ? ', the scene camera' }}" {{ loop.index > 8 ? 'data-more hidden' }}>
                     {% if mine %}
-                        <div class="pic"><twig:baku_camera session="{{ session }}" camera="{{ c.name }}" frame="{{ scene.frame }}" preset="workbench" width="320" height="180" loading="lazy" alt="{{ c.name }}" /></div>
+                        <div class="pic"><twig:baku_camera session="{{ session }}" camera="{{ c.name }}" frame="{{ at }}" preset="workbench" width="320" height="180" loading="lazy" alt="{{ c.name }}" /></div>
                     {% endif %}
-                    <div class="name">{{ c.name }}{% if c.name == scene.camera %} <span class="pill running">scene</span>{% endif %} <span class="note">{{ c.lens }} mm</span></div>
+                    <div class="name">{{ c.name }}{% if c.name == scene.camera %} <span class="pill running">scene</span>{% endif %} <span class="note">{{ c.lens|round(1) }} mm{{ first ? ' · f' ~ at }}</span></div>
                 </a>
             {% endfor %}
         </div>
-        {% if mine %}<p class="note" style="margin:8px 0 0">Workbench previews at f{{ scene.frame }}, rendered by the session. Click one to open the monitors on it.</p>{% endif %}
+        {% if scene.camera_rows|length > 8 %}<p style="margin:8px 0 0"><button type="button" onclick="document.querySelectorAll('.cam[data-more]').forEach(c => c.hidden = false); this.parentNode.remove()">Show all {{ scene.camera_rows|length }} cameras</button></p>{% endif %}
+        {% if mine %}<p class="note" style="margin:8px 0 0">Workbench previews rendered by the session, each shot camera at the start of its first shot. Click one to open the monitors there.</p>{% endif %}
     </section>
     {% endif %}
 
@@ -146,8 +166,54 @@
                 {% endif %}
             </section>
 
-            <section class="card">
+            <section class="card" id="browse">
+                {% set shots = scene.shots %}
+                {% if entities %}
+                <div class="tabs" role="tablist">
+                    {% for kind, list in entities %}
+                        <button type="button" role="tab" data-tab="{{ kind }}" aria-selected="{{ loop.first ? 'true' : 'false' }}">{{ kinds[kind] }}<span class="n">{{ list|length }}</span></button>
+                    {% endfor %}
+                    <button type="button" role="tab" data-tab="outliner" aria-selected="false">Outliner<span class="n">{{ scene.objects }}</span></button>
+                </div>
+                {% else %}
                 <h2>Outliner</h2>
+                {% endif %}
+                {% for kind, list in entities %}
+                    <div role="tabpanel" data-panel="{{ kind }}" {{ not loop.first ? 'hidden' }}>
+                        <p class="note" style="margin-top:0">Top-level collections named <code>{{ kind }}:…</code>, the catalog identifiers RPH's OMC
+                            catalogs use{% if not mine %}. This session belongs to another app, so only the names and object counts are read{% endif %}.</p>
+                        <div class="ents">
+                            {% for e in list %}
+                                {% set p = e.props %}
+                                {% set shot = e.frame is not null ? (shots|filter(s => s.frame_start <= e.frame and e.frame <= s.frame_end)|first) : null %}
+                                <div class="ent">
+                                    {% if mine and e.frame is not null %}
+                                        <div class="pic"><img loading="lazy" src="{{ path('app_entity_picture', {session: session, name: e.name}) }}" alt="{{ e.name }}"></div>
+                                    {% elseif mine %}
+                                        <div class="pic" title="never renders in this scene"></div>
+                                    {% endif %}
+                                    <div class="body">
+                                        <span class="title">{{ p.omc_name ?? e.key }}</span>
+                                        <span class="id">{{ p.omc_id ?? e.name }}</span>
+                                        {% if p.omc_description is defined %}<span class="desc">{{ p.omc_description }}</span>{% endif %}
+                                        <span class="note">{{ e.objects }} object{{ e.objects == 1 ? '' : 's' }}{% if e.frame is not null %} · first seen f{{ e.frame }}{% if shot %} in shot <code>{{ shot.name }}</code>{% endif %}{% elseif mine %} · never renders{% endif %}</span>
+                                        {% set rest = p|filter((v, k) => k not in ['omc_id', 'omc_name', 'omc_description']) %}
+                                        {% if rest %}
+                                            <dl>{% for k, v in rest %}<dt><code>{{ k }}</code></dt><dd title="{{ v }}">{{ v|length > 48 ? v|slice(0, 46) ~ '…' : v }}</dd>{% endfor %}</dl>
+                                        {% endif %}
+                                        <div class="acts">
+                                            <button type="button" class="show-coll" data-collection="{{ e.name }}">In outliner</button>
+                                            {% if mine and e.frame is not null %}
+                                                <a class="button" href="{{ path('app_room', {session: session, frame: e.frame, camera: shot ? shot.camera : null}) }}">Monitors at f{{ e.frame }}</a>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                {% endfor %}
+                <div role="tabpanel" data-panel="outliner" {{ entities ? 'hidden' }}>
                 <div class="filter">
                     <input type="search" id="q" placeholder="Filter objects by name or property value">
                     <select id="type"><option value="">all types</option>{% for t, n in scene.counts %}<option value="{{ t }}">{{ t|lower }} ({{ n }})</option>{% endfor %}</select>
@@ -165,7 +231,7 @@
                         {% endif %}
                     {% endmacro %}
                     {% macro coll(c, scene, open) %}
-                        <details {{ open ? 'open' }}>
+                        <details data-collection="{{ c.name }}" {{ open ? 'open' }}>
                             <summary>{{ c.name }} <span class="n">{{ c.count }}</span></summary>
                             {% for child in c.children %}{{ _self.coll(child, scene, false) }}{% endfor %}
                             {% if c.roots %}<ul>{% for n in c.roots %}{{ _self.obj(n, scene) }}{% endfor %}</ul>{% endif %}
@@ -174,6 +240,7 @@
                     {% for c in scene.tree %}{{ _self.coll(c, scene, true) }}{% endfor %}
                 </div>
                 <p class="note" style="margin:8px 0 0">Collections from <code>scene.inspect</code>; objects nest under their parents. ● marks custom properties. Click an object for its detail.</p>
+                </div>
             </section>
 
             {% if scene.lights or scene.material_rows %}
@@ -236,11 +303,27 @@
             }
         });
     }
+    const tabs = [...document.querySelectorAll('[role=tab]')];
+    function tab(name) {
+        tabs.forEach((t) => t.setAttribute('aria-selected', t.dataset.tab === name ? 'true' : 'false'));
+        document.querySelectorAll('[role=tabpanel]').forEach((p) => { p.hidden = p.dataset.panel !== name; });
+    }
+    tabs.forEach((t) => t.addEventListener('click', () => tab(t.dataset.tab)));
+    document.querySelectorAll('.show-coll').forEach((b) => b.addEventListener('click', () => {
+        tab('outliner');
+        q.value = ''; type.value = ''; filter();
+        const d = [...tree.querySelectorAll('details')].find((x) => x.dataset.collection === b.dataset.collection);
+        if (!d) return;
+        tree.querySelectorAll('details.flash').forEach((x) => x.classList.remove('flash'));
+        d.open = true; d.classList.add('flash');
+        d.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }));
     q.addEventListener('input', filter);
     type.addEventListener('change', filter);
     document.querySelectorAll('.filter-prop').forEach((a) => a.addEventListener('click', (e) => {
         e.preventDefault();
         q.value = `${a.dataset.key}=${a.dataset.value}`.toLowerCase();
+        tab('outliner');
         filter();
         tree.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }));

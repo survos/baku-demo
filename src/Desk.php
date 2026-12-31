@@ -313,6 +313,121 @@ final readonly class Desk
         ];
     }
 
+    /** Collection names in the catalog scheme RPH's OMC catalogs use: char:ANN, prop:backpack, location:car-park. */
+    public const string ENTITY = '/^(char|prop|location):(.+)$/';
+    public const array KINDS = ['char' => 'Characters', 'prop' => 'Props', 'location' => 'Sets'];
+
+    /**
+     * The scene's catalog entities: top-level collections named char:, prop: or location:, grouped by kind. For this
+     * app's own sessions a read-only script (src/Resources/entities.js) adds each collection's custom properties
+     * (omc_id, omc_name, omc_description, …), the first frame it renders and its bounds there, kept per file version.
+     * For other apps' sessions only the names and object counts from scene.inspect are known.
+     *
+     * @return array<string, list<array{name: string, kind: string, key: string, objects: int, props: array, frame: ?int, bounds: ?array}>>
+     */
+    public function entities(string $session, array $scene): array
+    {
+        $found = [];
+        foreach ($scene['tree'][0]['children'] ?? [] as $c) {
+            if (preg_match(self::ENTITY, $c['name'], $m)) {
+                $found[$c['name']] = ['name' => $c['name'], 'kind' => $m[1], 'key' => $m[2], 'objects' => $c['count'], 'props' => [], 'frame' => null, 'bounds' => null];
+            }
+        }
+        if ([] !== $found && $this->drivable($session)) {
+            foreach ($this->entityDetail($session, $scene) as $e) {
+                if (isset($found[$e['name']])) {
+                    $found[$e['name']] = ['objects' => \count($e['objects']), 'props' => (array) $e['props'], 'frame' => $e['frame'],
+                        'bounds' => $e['bounds'], 'object_names' => $e['objects']] + $found[$e['name']];
+                }
+            }
+        }
+        $byKind = array_fill_keys(array_keys(self::KINDS), []);
+        foreach ($found as $e) {
+            $byKind[$e['kind']][] = $e;
+        }
+
+        return array_filter($byKind);
+    }
+
+    /** The entity script's answer, cached per session and file version (its scene is a baked file, not live edits). */
+    private function entityDetail(string $session, array $scene): array
+    {
+        $blend = $scene['blend'] ?? '';
+        $key = 'entities-'.md5($session.'|'.$blend.'|'.(is_file($blend) ? filemtime($blend).'|'.filesize($blend) : 'unsaved'));
+
+        return $this->cache->get($key, function () use ($session): array {
+            $r = $this->baku->script($session, (string) file_get_contents($this->projectDir.'/src/Resources/entities.js'));
+
+            return \is_string($r) ? (array) json_decode($r, true) : (array) $r;
+        });
+    }
+
+    /**
+     * A workbench picture framed on one entity, written under var/baku/entities and reused until the file changes.
+     * Characters and props render alone (`isolate`), seen from a three-quarter angle far enough back to fit their
+     * bounds. Sets keep their surroundings, since collection instances don't survive isolate: a set whose core
+     * (without floor-sized meshes) is small is seen from above at three-quarters, a big one from eye height with a
+     * wide lens. Rendered at the entity's first visible frame.
+     */
+    public function entityPicture(string $session, string $name, int $w = 320, int $h = 200): ?string
+    {
+        $this->guard($session);
+        $scene = $this->scene($session);
+        $e = null;
+        foreach ($this->entities($session, $scene) as $list) {
+            foreach ($list as $x) {
+                if ($x['name'] === $name) {
+                    $e = $x;
+                }
+            }
+        }
+        if (null === $e || null === $e['bounds'] || null === $e['frame']) {
+            return null;
+        }
+        $blend = (string) ($scene['blend'] ?? '');
+        $path = \sprintf('%s/var/baku/entities/%s.png', $this->projectDir, md5($session.'|'.$blend.'|'.(is_file($blend) ? filemtime($blend) : '').'|'.$name.'|'.$w.'x'.$h));
+        if (is_file($path)) {
+            return $path;
+        }
+        @mkdir(\dirname($path), 0o777, true);
+        $params = ['preset' => 'workbench', 'width' => $w, 'height' => $h, 'frame' => $e['frame'], 'path' => $path,
+            'view' => self::view($e['kind'], $e['bounds'], $w / $h)];
+        if ('location' !== $e['kind']) {
+            $params['isolate'] = $e['object_names'];
+        }
+        $this->baku->renderFrame($session, $params);
+
+        return is_file($path) ? $path : null;
+    }
+
+    /** @param array{min: list<float>, max: list<float>, core_min: list<float>, core_max: list<float>} $b */
+    private static function view(string $kind, array $b, float $aspect): array
+    {
+        [$lo, $hi] = 'location' === $kind ? [$b['core_min'], $b['core_max']] : [$b['min'], $b['max']];
+        $c = [($lo[0] + $hi[0]) / 2, ($lo[1] + $hi[1]) / 2, ($lo[2] + $hi[2]) / 2];
+        $wide = max($hi[0] - $lo[0], $hi[1] - $lo[1]);
+        if ('location' === $kind && $wide > 8) {
+            // From eye height at one end of the long side, looking along it.
+            $ax = ($hi[0] - $lo[0]) >= ($hi[1] - $lo[1]) ? 0 : 1;
+            $eye = $c;
+            $eye[$ax] = $lo[$ax] + 0.08 * ($hi[$ax] - $lo[$ax]);
+            $eye[2] = $lo[2] + 1.7;
+
+            return ['location' => $eye, 'target' => [$c[0], $c[1], $lo[2] + 1.3], 'lens' => 16];
+        }
+        $d = 'location' === $kind ? [0.6, -1.0, 0.9] : [0.55, -1.0, 0.3];
+        $n = sqrt($d[0] ** 2 + $d[1] ** 2 + $d[2] ** 2);
+        // Fit the box's height to the vertical field and its width to the horizontal one (50 mm, sensor on the long
+        // side as Blender's AUTO fit does), then step back half its depth, with a 12% margin.
+        $tall = $hi[2] - $lo[2];
+        $vHalf = atan(18 / 50 / max(1.0, $aspect));
+        $hHalf = atan(18 / 50 * min(1.0, $aspect));
+        $dist = 1.12 * max(($tall / 2) / tan($vHalf), ($wide / 2) / tan($hHalf)) + $wide / 2;
+        $dist = max(0.3, $dist);
+
+        return ['location' => [$c[0] + $d[0] / $n * $dist, $c[1] + $d[1] / $n * $dist, $c[2] + $d[2] / $n * $dist], 'target' => $c, 'lens' => 50];
+    }
+
     /** `scene.object_inspect` for one object: transform, mesh stats, materials, modifiers, keys and custom properties. */
     public function object(string $session, string $name, ?int $frame = null): array
     {

@@ -44,6 +44,18 @@ over a minute of rigid-body physics.
   `size_m`, `mass_kg`, `drop_frame`), so the scene page can answer "show me the metal pieces" from the scene
   itself. A film production would stamp its catalog keys the same way, so that anything reading a scene over RPC
   can tell which character, prop or set an object is.
+- **Characters, props and sets.** When a scene's top-level collections carry catalog identifiers (`char:ANN`,
+  `prop:backpack`, `location:car-park`, the naming RPH's catalogs use), the scene page adds Characters, Props and
+  Sets tabs beside the outliner. Each card shows the entity's name, its `omc_id` and any other `omc_*` properties
+  on the collection (description first), its object count, the first frame and shot it appears in, and a workbench
+  picture framed on it alone. A read-only script, `src/Resources/entities.js`, gathers all of this in one
+  `script.run`, about 0.6 s for Baggage's 13 entities and 1,679 frames, and the page keeps the answer per file
+  version. Characters and props render isolated (`render.frame` with `isolate` and a computed `view`). Sets keep
+  their surroundings, because instanced set pieces don't survive isolation; a large set is seen from eye height
+  with a wide lens, after leaving floors and long walls out of its bounds. Each picture takes 20–50 ms. "In outliner"
+  opens the collection in the tree, and "Monitors at f…" opens the AV room at that frame through the shot's camera.
+  Scenes without catalog names show the plain outliner, as before. Sessions that belong to other apps get the
+  tabs from names alone, without properties or pictures.
 - **`<twig:baku_camera>`, as an AV room** (`/s/{session}/room`). Each picture is an `<img>` that the bundle's `/baku/camera/{session}.png`
   route fills by calling `render.frame` in the warm session. The program monitor shows the live camera at 960×540,
   and below it one 320×180 monitor per camera (whatever cameras the scene has) follows the same frame. Click a
