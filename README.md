@@ -286,3 +286,33 @@ The dev scene also has 150 hidden shelves and its waiting grid is wider than the
 floor. On dev the app's socket client can still watch and snapshot a session, but `scene.set_frame`, which the slider
 uses to seek, was removed on purpose; the replacement is asked about in
 [anomalyco/baku#745](https://github.com/anomalyco/baku/issues/745).
+
+## Status and next steps
+
+Paused on 2026-12-30 at tag `v0.1-catalog`. Everything above works on Baku 0.7.5 with survos/baku-bundle 2.47.62.
+
+This is a web GUI for Baku: a window onto a session for people checking what agents did. It inspects, previews,
+plays and compares. It is not an editor, and that is deliberate: agents change scenes over RPC and MCP, and this
+page doesn't. Rendering, seeking and opening files are as far as it goes.
+
+It is a small Symfony app (controllers, Twig, console commands, survos/baku-bundle from Packagist). Its JavaScript is
+still inline in the templates.
+
+Planned, not started:
+
+1. **The scene as the home page.** The Tumble monitor room becomes the page you land on and gets the design effort:
+   the program monitor, a live monitor per camera, the shots as a filmstrip, Play on a clock, and perhaps the kind
+   cards beside it. The catalog, file view, outliner and inspector stay, behind one "Inspect this scene" link.
+2. **The GUI moves into survos/baku-bundle**, as optional routes under a configurable prefix: the session
+   catalog, the file view, the scene page, the monitor room and the kind tabs. `BAKU_DEMO_SESSIONS`,
+   `BAKU_DEMO_SCENES`, `BAKU_DEMO_GROUP_KEY` and `BAKU_DEMO_KINDS` become bundle configuration. The inline scripts
+   become Stimulus controllers served by AssetMapper. Host apps get extension points to add card fields or links per
+   kind and to choose which folders are listed. Released as a minor version, keeping `<twig:baku_camera>` and the
+   `baku:*` commands as they are. This demo then shrinks to Tumble, `.env` and the bundle.
+3. **Large script answers in survos/baku.** `Baku::script()` should read `result_file` when an answer is too large
+   to come back inline; `Desk` works around it for now. The entities script could become a `Baku` call of its own,
+   so agents get the same grouping without the page.
+4. **Film catalogs in a host app.** A film app (RPH) mounts the bundle and adds its own catalog layer: kind labels,
+   links to its entity records, catalog pictures and scene membership. None of that belongs here.
+5. **Compare on Baku dev.** The Blood port of the scene (above) still needs a side-by-side run against 0.7.5,
+   along with EEVEE on dev, which currently renders as Cycles (anomalyco/baku#734).
