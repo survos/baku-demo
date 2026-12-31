@@ -105,6 +105,12 @@ git clone https://github.com/survos/baku-demo.git && cd baku-demo
 composer install
 ```
 
+Give the app its own secret in `.env.local`, which Git ignores. No committed file carries one:
+
+```bash
+echo "APP_SECRET=$(openssl rand -hex 16)" >> .env.local
+```
+
 With the standard install above, the defaults are enough: `BAKU_HOME` stays empty, and the app runs `ba` from `PATH`
 and finds sessions in `~/.baku`. If Baku lives in its own directory instead (a self-contained install with `bin/ba`,
 `runtime/`, `cache/` and `xdg/`), put that directory in `.env.local`:
