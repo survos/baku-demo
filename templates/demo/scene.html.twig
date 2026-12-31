@@ -170,39 +170,49 @@
                 {% set shots = scene.shots %}
                 {% if entities %}
                 <div class="tabs" role="tablist">
-                    {% for kind, list in entities %}
-                        <button type="button" role="tab" data-tab="{{ kind }}" aria-selected="{{ loop.first ? 'true' : 'false' }}">{{ kinds[kind] }}<span class="n">{{ list|length }}</span></button>
+                    {% for kind, group in entities %}
+                        <button type="button" role="tab" data-tab="{{ kind }}" aria-selected="{{ loop.first ? 'true' : 'false' }}">{{ group.label }}<span class="n">{{ group.items|length }}</span></button>
                     {% endfor %}
                     <button type="button" role="tab" data-tab="outliner" aria-selected="false">Outliner<span class="n">{{ scene.objects }}</span></button>
                 </div>
                 {% else %}
                 <h2>Outliner</h2>
                 {% endif %}
-                {% for kind, list in entities %}
+                {% for kind, group in entities %}
                     <div role="tabpanel" data-panel="{{ kind }}" {{ not loop.first ? 'hidden' }}>
-                        <p class="note" style="margin-top:0">Top-level collections named <code>{{ kind }}:…</code>, the catalog identifiers RPH's OMC
-                            catalogs use{% if not mine %}. This session belongs to another app, so only the names and object counts are read{% endif %}.</p>
+                        <p class="note" style="margin-top:0">{{ group.items|length }} {{ group.items|first.object ? 'object' : 'collection' }}{{ group.items|length == 1 ? '' : 's' }} of kind <code>{{ kind }}</code>,
+                            {{ group.items|first.object ? 'by their ' ~ group_key ~ ' property' : 'from collection names like ' ~ (group.items|first.name) }}{% if not mine %}. This session belongs to another app, so only names and counts are read{% endif %}.</p>
                         <div class="ents">
-                            {% for e in list %}
+                            {% for e in group.items %}
                                 {% set p = e.props %}
-                                {% set shot = e.frame is not null ? (shots|filter(s => s.frame_start <= e.frame and e.frame <= s.frame_end)|first) : null %}
-                                <div class="ent">
+                                {# name, id and description: the first property called that, or ending in _name, _id, _description #}
+                                {% set nk = p|keys|filter(k => k == 'name' or k ends with '_name')|first %}
+                                {% set ik = p|keys|filter(k => k == 'id' or k ends with '_id')|first %}
+                                {% set dk = p|keys|filter(k => k == 'description' or k ends with '_description')|first %}
+                                {% set shot = e.frame is not null ? (scene.shots|filter(s => s.frame_start <= e.frame and e.frame <= s.frame_end)|first) : null %}
+                                <div class="ent" {{ loop.index > 24 ? 'data-more hidden' }}>
                                     {% if mine and e.frame is not null %}
                                         <div class="pic"><img loading="lazy" src="{{ path('app_entity_picture', {session: session, name: e.name}) }}" alt="{{ e.name }}"></div>
                                     {% elseif mine %}
                                         <div class="pic" title="never renders in this scene"></div>
                                     {% endif %}
                                     <div class="body">
-                                        <span class="title">{{ p.omc_name ?? e.key }}</span>
-                                        <span class="id">{{ p.omc_id ?? e.name }}</span>
-                                        {% if p.omc_description is defined %}<span class="desc">{{ p.omc_description }}</span>{% endif %}
+                                        {% set title = nk ? p[nk] : e.label %}
+                                        {% set id = ik ? p[ik] : e.name %}
+                                        <span class="title">{{ title }}</span>
+                                        {% if id != title %}<span class="id">{{ id }}</span>{% endif %}
+                                        {% if dk %}<span class="desc">{{ p[dk] }}</span>{% endif %}
                                         <span class="note">{{ e.objects }} object{{ e.objects == 1 ? '' : 's' }}{% if e.frame is not null %} · first seen f{{ e.frame }}{% if shot %} in shot <code>{{ shot.name }}</code>{% endif %}{% elseif mine %} · never renders{% endif %}</span>
-                                        {% set rest = p|filter((v, k) => k not in ['omc_id', 'omc_name', 'omc_description']) %}
+                                        {% set rest = p|filter((v, k) => k not in [nk, ik, dk, group_key]) %}
                                         {% if rest %}
-                                            <dl>{% for k, v in rest %}<dt><code>{{ k }}</code></dt><dd title="{{ v }}">{{ v|length > 48 ? v|slice(0, 46) ~ '…' : v }}</dd>{% endfor %}</dl>
+                                            <dl>{% for k, v in rest %}<dt><code>{{ k }}</code></dt><dd title="{{ v }}">{{ v is iterable ? v|json_encode : (v is same as(true) ? 'true' : (v is same as(false) ? 'false' : (v matches '/^-?\\d+\\.\\d{4,}$/' ? v|round(3) : (v|length > 48 ? v|slice(0, 46) ~ '…' : v)))) }}</dd>{% endfor %}</dl>
                                         {% endif %}
                                         <div class="acts">
-                                            <button type="button" class="show-coll" data-collection="{{ e.name }}">In outliner</button>
+                                            {% if e.object %}
+                                                <a class="button pick" href="#" data-name="{{ e.name }}">Inspect</a>
+                                            {% else %}
+                                                <button type="button" class="show-coll" data-collection="{{ e.name }}">In outliner</button>
+                                            {% endif %}
                                             {% if mine and e.frame is not null %}
                                                 <a class="button" href="{{ path('app_room', {session: session, frame: e.frame, camera: shot ? shot.camera : null}) }}">Monitors at f{{ e.frame }}</a>
                                             {% endif %}
@@ -211,6 +221,7 @@
                                 </div>
                             {% endfor %}
                         </div>
+                        {% if group.items|length > 24 %}<p style="margin:12px 0 0"><button type="button" onclick="this.closest('[role=tabpanel]').querySelectorAll('.ent[data-more]').forEach(c => c.hidden = false); this.parentNode.remove()">Show all {{ group.items|length }}</button></p>{% endif %}
                     </div>
                 {% endfor %}
                 <div role="tabpanel" data-panel="outliner" {{ entities ? 'hidden' }}>

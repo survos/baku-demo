@@ -44,18 +44,28 @@ over a minute of rigid-body physics.
   `size_m`, `mass_kg`, `drop_frame`), so the scene page can answer "show me the metal pieces" from the scene
   itself. A film production would stamp its catalog keys the same way, so that anything reading a scene over RPC
   can tell which character, prop or set an object is.
-- **Characters, props and sets.** When a scene's top-level collections carry catalog identifiers (`char:ANN`,
-  `prop:backpack`, `location:car-park`, the naming RPH's catalogs use), the scene page adds Characters, Props and
-  Sets tabs beside the outliner. Each card shows the entity's name, its `omc_id` and any other `omc_*` properties
-  on the collection (description first), its object count, the first frame and shot it appears in, and a workbench
-  picture framed on it alone. A read-only script, `src/Resources/entities.js`, gathers all of this in one
-  `script.run`, about 0.6 s for Baggage's 13 entities and 1,679 frames, and the page keeps the answer per file
-  version. Characters and props render isolated (`render.frame` with `isolate` and a computed `view`). Sets keep
-  their surroundings, because instanced set pieces don't survive isolation; a large set is seen from eye height
-  with a wide lens, after leaving floors and long walls out of its bounds. Each picture takes 20–50 ms. "In outliner"
-  opens the collection in the tree, and "Monitors at f…" opens the AV room at that frame through the shot's camera.
-  Scenes without catalog names show the plain outliner, as before. Sessions that belong to other apps get the
-  tabs from names alone, without properties or pictures.
+- **Things grouped by kind.** The scene page adds a tab per kind beside the outliner. A top-level collection named
+  `kind:name` is one thing of that kind, and so is any collection or object carrying the custom property named in
+  `BAKU_DEMO_GROUP_KEY`, with its value as the kind. Tumble's pieces carry `role=piece` and its tray `role=set`, so
+  it gets Pieces and Set tabs. Each card shows the thing's custom properties (a `name`, `id` or `description`
+  property, or one ending in `_name`, `_id` or `_description`, goes on top), its object count, the first frame and
+  shot it appears in, and a workbench picture framed on it alone. A read-only script, `src/Resources/entities.js`,
+  gathers all of this in one `script.run` (about 0.2 s for Tumble's 155 things, 0.6 s for a 1,679-frame film scene),
+  and the page keeps the answer per file version. A thing renders isolated (`render.frame` with `isolate` and a
+  computed `view`), 20–50 ms a picture. One made of collection instances keeps its surroundings, because instances
+  don't survive isolation; a large one is seen from eye height with a wide lens, after leaving floors and long walls
+  out of its bounds. Scenes with neither kind of grouping show the plain outliner. Sessions that belong to other apps
+  get the tabs from `scene.inspect` alone, without pictures.
+
+  Tab labels default to the raw kind. `BAKU_DEMO_KINDS` renames and orders them. A film production that names its
+  collections `char:ANN`, `prop:backpack` and `location:car-park` might use:
+
+  ```dotenv
+  BAKU_DEMO_KINDS=char=Characters,prop=Props,location=Sets
+  ```
+
+  An answer over about 64 KB comes back from `script.run` in `result_file` rather than inline, which
+  `Baku::script()` in survos/baku doesn't read yet, so `Desk` reads the file itself.
 - **`<twig:baku_camera>`, as an AV room** (`/s/{session}/room`). Each picture is an `<img>` that the bundle's `/baku/camera/{session}.png`
   route fills by calling `render.frame` in the warm session. The program monitor shows the live camera at 960×540,
   and below it one 320×180 monitor per camera (whatever cameras the scene has) follows the same frame. Click a

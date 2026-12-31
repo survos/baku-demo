@@ -102,7 +102,7 @@ final class DemoController extends AbstractController
         }
 
         return $this->render('demo/scene.html.twig', ['session' => $session, 'scene' => $scene, 'drivable' => $this->desk->drivable($session),
-            'entities' => $this->desk->entities($session, $scene), 'kinds' => \App\Desk::KINDS]);
+            'entities' => $this->desk->entities($session, $scene), 'group_key' => $this->desk->groupKey()]);
     }
 
     /** One object in detail (scene.object_inspect), as HTML for the scene page's side panel. */

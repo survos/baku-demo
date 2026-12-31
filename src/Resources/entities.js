@@ -1,6 +1,9 @@
-// Top-level collections named in the catalog scheme (char:, prop:, location:): their custom properties, every object
-// inside them, the first frame any of their meshes renders, and their world-space bounds at that frame. The scene's
-// frame is put back afterwards.
+// Groups a scene's things by kind, read only. Two ways, both optional:
+//   - a top-level collection named `kind:name` (char:ANN, prop:backpack) is one entity of that kind;
+//   - with params.key set (say "role"), any top-level collection or object carrying that custom property is one
+//     entity, of the kind given by the property's value.
+// For each: its custom properties, its objects, the first frame any of its meshes renders, whether it holds
+// collection instances, and its world-space bounds at that frame. The scene's frame is put back afterwards.
 const scene = C.scene, start = scene.frame_current;
 function visible(objs) {
   for (const o of objs) if (o.type === 'MESH' && !o.hide_render) return true;
@@ -33,13 +36,29 @@ function bounds(objs) {
   return { min: all[0], max: all[1], core_min: core[0], core_max: core[1] };
 }
 
-// Each entity's first visible frame: one pass through the scene, a frame a second.
-const groups = [];
-for (const c of scene.collection.children) {
-  if (!/^(char|prop|location):/.test(c.name)) continue;
+function propsOf(id) {
   const props = {};
-  for (const k of c.keys()) { const v = c[k]; props[k] = (typeof v === 'object' && v !== null) ? String(v) : v; }
-  groups.push({ c, props, objs: [...c.all_objects], frame: null });
+  for (const k of id.keys()) { const v = id[k]; props[k] = (typeof v === 'object' && v !== null) ? String(v) : v; }
+  return props;
+}
+const key = (typeof params !== 'undefined' && params && params.key) ? String(params.key) : null;
+const groups = [], taken = new Set();
+for (const c of scene.collection.children) {
+  const m = /^([A-Za-z][\w-]*):(.+)$/.exec(c.name);
+  const props = propsOf(c);
+  const kind = m ? m[1] : (key !== null && props[key] !== undefined ? String(props[key]) : null);
+  if (kind === null) continue;
+  const objs = [...c.all_objects];
+  objs.forEach((o) => taken.add(o.name));
+  groups.push({ name: c.name, kind, label: m ? m[2] : c.name, props, objs, frame: null });
+}
+if (key !== null) {
+  for (const o of scene.objects) {
+    if (taken.has(o.name)) continue;
+    const props = propsOf(o);
+    if (props[key] === undefined) continue;
+    groups.push({ name: o.name, kind: String(props[key]), label: o.name, props, objs: [o, ...o.children_recursive], frame: null, object: true });
+  }
 }
 const step = Math.max(1, Math.round(scene.render.fps / scene.render.fps_base));
 for (let f = scene.frame_start; f <= scene.frame_end && groups.some((g) => g.frame === null); f += step) {
@@ -48,10 +67,10 @@ for (let f = scene.frame_start; f <= scene.frame_end && groups.some((g) => g.fra
 }
 const out = [];
 for (const g of groups) {
-  if (g.frame !== null) scene.frame_set(g.frame);
+  if (g.frame !== null && g.frame !== scene.frame_current) scene.frame_set(g.frame);
   const b = g.frame === null ? null : bounds(g.objs);
-  out.push({ name: g.c.name, props: g.props, objects: g.objs.map((o) => o.name), meshes: g.objs.filter((o) => o.type === 'MESH').length,
-    frame: g.frame, bounds: b });
+  out.push({ name: g.name, kind: g.kind, label: g.label, object: !!g.object, props: g.props, objects: g.objs.map((o) => o.name),
+    instances: g.objs.filter((o) => o.instance_type === 'COLLECTION' && o.instance_collection).length, frame: g.frame, bounds: b });
 }
 scene.frame_set(start);
 JSON.stringify(out)

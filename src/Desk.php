@@ -31,6 +31,12 @@ final readonly class Desk
     /** @var list<string> */
     private array $sceneDirs;
 
+    /** The custom property that groups things into kinds (BAKU_DEMO_GROUP_KEY), or null for name prefixes only. */
+    private ?string $groupKey;
+
+    /** @var array<string, string> kind => tab label, in tab order (BAKU_DEMO_KINDS, e.g. "char=Characters,prop=Props") */
+    private array $kinds;
+
     public function __construct(
         private Baku $baku,
         private BakuSocket $socket,
@@ -39,7 +45,16 @@ final readonly class Desk
         #[Autowire('%env(BAKU_DEMO_SESSIONS)%')] string $patterns,
         #[Autowire('%env(BAKU_DEMO_SCENES)%')] string $sceneDirs,
         #[Autowire('%kernel.project_dir%')] private string $projectDir,
+        #[Autowire('%env(default::BAKU_DEMO_GROUP_KEY)%')] ?string $groupKey = null,
+        #[Autowire('%env(default::BAKU_DEMO_KINDS)%')] ?string $kinds = null,
     ) {
+        $this->groupKey = '' === trim((string) $groupKey) ? null : trim((string) $groupKey);
+        $map = [];
+        foreach (array_filter(array_map('trim', explode(',', (string) $kinds))) as $pair) {
+            [$k, $label] = array_map('trim', explode('=', $pair, 2) + [1 => '']);
+            $map[$k] = '' === $label ? $k : $label;
+        }
+        $this->kinds = $map;
         $this->patterns = array_values(array_filter(array_map('trim', explode(',', $patterns))));
         $this->sceneDirs = array_values(array_filter(array_map(
             fn (string $d) => str_starts_with($d, '/') ? $d : $this->projectDir.'/'.$d,
@@ -313,69 +328,86 @@ final readonly class Desk
         ];
     }
 
-    /** Collection names in the catalog scheme RPH's OMC catalogs use: char:ANN, prop:backpack, location:car-park. */
-    public const string ENTITY = '/^(char|prop|location):(.+)$/';
-    public const array KINDS = ['char' => 'Characters', 'prop' => 'Props', 'location' => 'Sets'];
-
     /**
-     * The scene's catalog entities: top-level collections named char:, prop: or location:, grouped by kind. For this
-     * app's own sessions a read-only script (src/Resources/entities.js) adds each collection's custom properties
-     * (omc_id, omc_name, omc_description, …), the first frame it renders and its bounds there, kept per file version.
-     * For other apps' sessions only the names and object counts from scene.inspect are known.
+     * The scene's things grouped by kind, for the scene page's tabs. A top-level collection named `kind:name`
+     * (char:ANN, prop:backpack) is one entity of that kind. With BAKU_DEMO_GROUP_KEY set (say `role`), any top-level
+     * collection or object carrying that custom property is one entity of the kind its value names. For this app's
+     * own sessions a read-only script (src/Resources/entities.js) adds each entity's custom properties, its first
+     * visible frame and its bounds there, kept per file version; other apps' sessions get names and counts from
+     * scene.inspect only. Kinds come back in BAKU_DEMO_KINDS order first, then alphabetically.
      *
-     * @return array<string, list<array{name: string, kind: string, key: string, objects: int, props: array, frame: ?int, bounds: ?array}>>
+     * @return array<string, array{label: string, items: list<array>}>
      */
     public function entities(string $session, array $scene): array
     {
         $found = [];
-        foreach ($scene['tree'][0]['children'] ?? [] as $c) {
-            if (preg_match(self::ENTITY, $c['name'], $m)) {
-                $found[$c['name']] = ['name' => $c['name'], 'kind' => $m[1], 'key' => $m[2], 'objects' => $c['count'], 'props' => [], 'frame' => null, 'bounds' => null];
-            }
-        }
-        if ([] !== $found && $this->drivable($session)) {
+        if ($this->drivable($session)) {
             foreach ($this->entityDetail($session, $scene) as $e) {
-                if (isset($found[$e['name']])) {
-                    $found[$e['name']] = ['objects' => \count($e['objects']), 'props' => (array) $e['props'], 'frame' => $e['frame'],
-                        'bounds' => $e['bounds'], 'object_names' => $e['objects']] + $found[$e['name']];
+                $found[] = ['objects' => \count($e['objects']), 'object_names' => $e['objects']] + $e;
+            }
+        } else {
+            foreach ($scene['tree'][0]['children'] ?? [] as $c) {
+                if (preg_match('/^([A-Za-z][\w-]*):(.+)$/', $c['name'], $m)) {
+                    $found[] = ['name' => $c['name'], 'kind' => $m[1], 'label' => $m[2], 'objects' => $c['count'], 'props' => [], 'frame' => null, 'bounds' => null, 'object' => false];
+                }
+            }
+            if (null !== $this->groupKey) {
+                foreach ($scene['objects_by_name'] ?? [] as $name => $o) {
+                    if (isset($o['props'][$this->groupKey])) {
+                        $found[] = ['name' => $name, 'kind' => (string) $o['props'][$this->groupKey], 'label' => $name, 'objects' => 1, 'props' => $o['props'], 'frame' => null, 'bounds' => null, 'object' => true];
+                    }
                 }
             }
         }
-        $byKind = array_fill_keys(array_keys(self::KINDS), []);
+        $byKind = [];
         foreach ($found as $e) {
-            $byKind[$e['kind']][] = $e;
+            $byKind[$e['kind']] ??= ['label' => $this->kinds[$e['kind']] ?? $e['kind'], 'items' => []];
+            $byKind[$e['kind']]['items'][] = $e;
         }
+        $order = array_flip(array_keys($this->kinds));
+        uksort($byKind, fn (string $a, string $b) => [$order[$a] ?? \PHP_INT_MAX, $a] <=> [$order[$b] ?? \PHP_INT_MAX, $b]);
 
-        return array_filter($byKind);
+        return $byKind;
     }
 
-    /** The entity script's answer, cached per session and file version (its scene is a baked file, not live edits). */
+    public function groupKey(): ?string
+    {
+        return $this->groupKey;
+    }
+
+    /** The entity script's answer, cached per session, file version and group key. */
     private function entityDetail(string $session, array $scene): array
     {
         $blend = $scene['blend'] ?? '';
-        $key = 'entities-'.md5($session.'|'.$blend.'|'.(is_file($blend) ? filemtime($blend).'|'.filesize($blend) : 'unsaved'));
+        $key = 'entities-'.md5($session.'|'.$blend.'|'.(is_file($blend) ? filemtime($blend).'|'.filesize($blend) : 'unsaved').'|'.$this->groupKey);
 
         return $this->cache->get($key, function () use ($session): array {
-            $r = $this->baku->script($session, (string) file_get_contents($this->projectDir.'/src/Resources/entities.js'));
+            $r = $this->baku->call($session, 'script.run', ['code' => (string) file_get_contents($this->projectDir.'/src/Resources/entities.js'),
+                'params' => ['key' => $this->groupKey]], 120);
+            // A large answer comes back in a file rather than inline.
+            $out = $r['result'] ?? (isset($r['result_file']) && is_file($r['result_file']) ? json_decode((string) file_get_contents($r['result_file']), true) : null);
+            while (\is_string($out)) {
+                $out = json_decode($out, true);
+            }
 
-            return \is_string($r) ? (array) json_decode($r, true) : (array) $r;
+            return (array) $out;
         });
     }
 
     /**
      * A workbench picture framed on one entity, written under var/baku/entities and reused until the file changes.
-     * Characters and props render alone (`isolate`), seen from a three-quarter angle far enough back to fit their
-     * bounds. Sets keep their surroundings, since collection instances don't survive isolate: a set whose core
-     * (without floor-sized meshes) is small is seen from above at three-quarters, a big one from eye height with a
-     * wide lens. Rendered at the entity's first visible frame.
+     * An entity renders alone (`isolate`), from a three-quarter angle far enough back to fit its bounds, at its first
+     * visible frame. One that holds collection instances keeps its surroundings instead, since instances don't
+     * survive isolate; if it's large (a set), it's seen from eye height with a wide lens, with floors and long walls
+     * left out of its bounds.
      */
     public function entityPicture(string $session, string $name, int $w = 320, int $h = 200): ?string
     {
         $this->guard($session);
         $scene = $this->scene($session);
         $e = null;
-        foreach ($this->entities($session, $scene) as $list) {
-            foreach ($list as $x) {
+        foreach ($this->entities($session, $scene) as $group) {
+            foreach ($group['items'] as $x) {
                 if ($x['name'] === $name) {
                     $e = $x;
                 }
@@ -390,9 +422,10 @@ final readonly class Desk
             return $path;
         }
         @mkdir(\dirname($path), 0o777, true);
+        $wide = ($e['instances'] ?? 0) > 0;
         $params = ['preset' => 'workbench', 'width' => $w, 'height' => $h, 'frame' => $e['frame'], 'path' => $path,
-            'view' => self::view($e['kind'], $e['bounds'], $w / $h)];
-        if ('location' !== $e['kind']) {
+            'view' => self::view($wide, $e['bounds'], $w / $h)];
+        if (!$wide) {
             $params['isolate'] = $e['object_names'];
         }
         $this->baku->renderFrame($session, $params);
@@ -401,12 +434,12 @@ final readonly class Desk
     }
 
     /** @param array{min: list<float>, max: list<float>, core_min: list<float>, core_max: list<float>} $b */
-    private static function view(string $kind, array $b, float $aspect): array
+    private static function view(bool $surroundings, array $b, float $aspect): array
     {
-        [$lo, $hi] = 'location' === $kind ? [$b['core_min'], $b['core_max']] : [$b['min'], $b['max']];
+        [$lo, $hi] = $surroundings ? [$b['core_min'], $b['core_max']] : [$b['min'], $b['max']];
         $c = [($lo[0] + $hi[0]) / 2, ($lo[1] + $hi[1]) / 2, ($lo[2] + $hi[2]) / 2];
         $wide = max($hi[0] - $lo[0], $hi[1] - $lo[1]);
-        if ('location' === $kind && $wide > 8) {
+        if ($surroundings && $wide > 8) {
             // From eye height at one end of the long side, looking along it.
             $ax = ($hi[0] - $lo[0]) >= ($hi[1] - $lo[1]) ? 0 : 1;
             $eye = $c;
@@ -415,15 +448,14 @@ final readonly class Desk
 
             return ['location' => $eye, 'target' => [$c[0], $c[1], $lo[2] + 1.3], 'lens' => 16];
         }
-        $d = 'location' === $kind ? [0.6, -1.0, 0.9] : [0.55, -1.0, 0.3];
+        $d = $surroundings ? [0.6, -1.0, 0.9] : [0.55, -1.0, 0.3];
         $n = sqrt($d[0] ** 2 + $d[1] ** 2 + $d[2] ** 2);
         // Fit the box's height to the vertical field and its width to the horizontal one (50 mm, sensor on the long
         // side as Blender's AUTO fit does), then step back half its depth, with a 12% margin.
         $tall = $hi[2] - $lo[2];
         $vHalf = atan(18 / 50 / max(1.0, $aspect));
         $hHalf = atan(18 / 50 * min(1.0, $aspect));
-        $dist = 1.12 * max(($tall / 2) / tan($vHalf), ($wide / 2) / tan($hHalf)) + $wide / 2;
-        $dist = max(0.3, $dist);
+        $dist = max(0.3, 1.12 * max(($tall / 2) / tan($vHalf), ($wide / 2) / tan($hHalf)) + $wide / 2);
 
         return ['location' => [$c[0] + $d[0] / $n * $dist, $c[1] + $d[1] / $n * $dist, $c[2] + $d[2] / $n * $dist], 'target' => $c, 'lens' => 50];
     }
