@@ -98,7 +98,7 @@ ba --session setup session.ping && ba --session setup session.shutdown
 Get this repository, then install the PHP dependencies:
 
 ```bash
-git clone <this repository> baku-demo && cd baku-demo
+git clone https://github.com/survos/baku-demo.git && cd baku-demo
 ```
 
 ```bash
