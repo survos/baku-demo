@@ -39,30 +39,50 @@
     ul.findings .lvl { display: inline-block; min-width: 6ch; color: var(--muted); }
     pre.watch { margin: 0; height: 260px; overflow: auto; font: 12px/1.5 ui-monospace, monospace; white-space: pre; }
     .note { color: var(--muted); font-size: 13px; }
+    .stage .tag, .mon .tag { position: absolute; top: 8px; left: 10px; font: 600 11px ui-monospace, monospace; letter-spacing: .08em; color: #fff; background: rgb(0 0 0 / .55); padding: 2px 7px; border-radius: 3px; }
+    .stage .tag.pgm { background: #c62828; }
+    .monitors { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+    .mon { position: relative; aspect-ratio: 16 / 9; background: #222; border-radius: 5px; overflow: hidden; cursor: pointer; padding: 0; border: 3px solid transparent; }
+    .mon img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .mon:hover { border-color: var(--line); }
+    .mon.live { border-color: #c62828; }
+    .mon.live .tag { background: #c62828; }
+    .mon .key { position: absolute; bottom: 6px; right: 8px; font: 600 11px ui-monospace, monospace; color: #fff; background: rgb(0 0 0 / .55); padding: 1px 6px; border-radius: 3px; }
 </style>
 {% endblock %}
 
 {% block body %}
-<main data-session="{{ session }}" data-view="{{ path('app_view') }}" data-seek="{{ path('app_seek', {frame: 0}) }}" data-watch="{{ path('app_watch') }}">
+<main data-session="{{ session }}" data-fps="{{ range.fps }}" data-seek="{{ path('app_seek', {frame: 0}) }}" data-watch="{{ path('app_watch') }}">
     <header>
         <h1>Tumble, from a warm Baku session</h1>
         <p class="sub">Each picture below is <code>render.frame</code> in session <code>{{ session }}</code>, asked for by
-            <code>&lt;twig:baku_camera&gt;</code>. Move the slider; the session renders that frame.</p>
+            <code>&lt;twig:baku_camera&gt;</code>. Move the slider or press Play. Click a monitor, or press 1–3, to cut to
+            that camera; Space plays and pauses.</p>
     </header>
 
     <div>
         <div class="stage" id="stage">
             <div id="camera">{{ include('demo/_camera.html.twig') }}</div>
+            <span class="tag pgm" id="pgm-tag">PGM · {{ camera }}</span>
             <span class="busy" id="busy">rendering…</span>
+        </div>
+        <div class="monitors" role="radiogroup" aria-label="Camera">
+            {% for name, label in cameras %}
+                <button type="button" class="mon{{ name == camera ? ' live' }}" data-camera="{{ name }}" role="radio" aria-checked="{{ name == camera ? 'true' : 'false' }}" title="Cut to {{ label }} (key {{ loop.index }})">
+                    {{ include('demo/_camera.html.twig', {camera: name, width: 320, height: 180}) }}
+                    <span class="tag">{{ label }}</span>
+                    <span class="key">{{ loop.index }}</span>
+                </button>
+            {% endfor %}
         </div>
         <div class="controls">
             <button type="button" id="play">Play</button>
             <input type="range" id="frame" min="{{ range.start }}" max="{{ range.end }}" value="{{ frame }}" aria-label="Frame">
             <span class="frame" id="frame-label">f{{ frame }}</span>
             <div class="pickers">
-                <span class="seg" role="radiogroup" aria-label="Camera">
-                    {% for name, label in cameras %}
-                        <label><input type="radio" name="camera" value="{{ name }}" {{ name == camera ? 'checked' }}><span>{{ label }}</span></label>
+                <span class="seg" role="radiogroup" aria-label="Speed">
+                    {% for v, label in {'0.25': '¼×', '0.5': '½×', '1': '1×'} %}
+                        <label><input type="radio" name="speed" value="{{ v }}" {{ v == '1' ? 'checked' }}><span>{{ label }}</span></label>
                     {% endfor %}
                 </span>
                 <span class="seg" role="radiogroup" aria-label="Preset">
@@ -110,67 +130,140 @@
 <script>
 (() => {
     const main = document.querySelector('main');
+    const fps = +main.dataset.fps;
     const slider = document.getElementById('frame');
     const label = document.getElementById('frame-label');
     const stage = document.getElementById('stage');
     const holder = document.getElementById('camera');
+    const pgmTag = document.getElementById('pgm-tag');
     const timing = document.getElementById('timing');
     const watch = document.getElementById('watch');
     const playBtn = document.getElementById('play');
+    const monitors = [...document.querySelectorAll('.mon')];
     const pick = (name) => document.querySelector(`input[name=${name}]:checked`).value;
 
-    let wanted = null, busy = false, playing = false;
+    // Every picture is a baku_camera component rendered into the page; changing what it shows only changes its URL's
+    // frame, camera and preset. One render runs at a time: the session renders one picture at a time anyway, and the
+    // program monitor always goes first. A monitor shows what it last rendered until its turn comes.
+    let live = monitors.find((m) => m.classList.contains('live')).dataset.camera;
+    const shown = new Map(); // element -> key of what it shows
 
-    // Ask the server for the baku_camera component markup for this frame, then swap its <img> in once the session
-    // has rendered it. Only the latest request matters: frames skipped while one renders are dropped.
-    async function show() {
-        if (busy || wanted === null) return;
-        const q = wanted; wanted = null; busy = true;
-        stage.classList.add('loading');
+    const base = new Map([...document.querySelectorAll('main img')].map((i) => [i, i.getAttribute('src')]));
+    const urlFor = (img, frame, camera, preset) => {
+        const u = new URL(base.get(img), location.href); // the component's own URL, size and all
+        u.searchParams.set('frame', frame);
+        u.searchParams.set('camera', camera);
+        u.searchParams.set('preset', preset);
+        return u.pathname + u.search;
+    };
+
+    // Playback runs on a clock: the frame is wherever real time says it should be, so slow renders drop frames
+    // instead of slowing the film, and cached frames don't speed it up.
+    let playing = false, clockStart = 0, frameStart = 0;
+    function currentFrame() {
+        if (!playing) return +slider.value;
+        const f = frameStart + Math.floor((performance.now() - clockStart) / 1000 * fps * +pick('speed'));
+        if (f >= +slider.max) { playing = false; playBtn.textContent = 'Play'; return +slider.max; }
+        return f;
+    }
+    function start() {
+        if (+slider.value >= +slider.max) slider.value = slider.min;
+        playing = true; clockStart = performance.now(); frameStart = +slider.value;
+        playBtn.textContent = 'Pause'; pump();
+    }
+    function stop() { playing = false; playBtn.textContent = 'Play'; pump(); }
+
+    let busy = false, thumbTurn = 0, lastMain = false;
+    async function load(img, src) {
+        const next = new Image();
+        next.src = src;
+        await next.decode();
+        img.src = src;
+    }
+
+    async function pump() {
+        if (busy) return;
+        const frame = currentFrame();
+        const preset = pick('preset');
+        slider.value = frame; label.textContent = `f${frame}`;
+
+        const pgm = holder.querySelector('img');
+        const pgmKey = `${frame}|${live}|${preset}`;
+        const pgmJob = shown.get(pgm) === pgmKey ? null
+            : { img: pgm, key: pgmKey, src: urlFor(pgm, frame, live, preset), main: true };
+        // Monitors take turns. While playing, they alternate with the program monitor, one monitor per program frame.
+        let monJob = null;
+        for (let i = 0; i < monitors.length && !monJob; i++) {
+            const n = (thumbTurn + i) % monitors.length;
+            const m = monitors[n];
+            const img = m.querySelector('img');
+            const key = `${frame}|${m.dataset.camera}|${preset}`;
+            if (shown.get(img) !== key) monJob = { img, key, src: urlFor(img, frame, m.dataset.camera, preset), next: (n + 1) % monitors.length };
+        }
+        const job = (playing && lastMain && monJob) ? monJob : (pgmJob || monJob);
+        if (job && !job.main) thumbTurn = job.next;
+        if (job) lastMain = !!job.main;
+        if (!job) { if (playing) requestAnimationFrame(pump); return; }
+
+        busy = true;
+        if (job.main) stage.classList.add('loading');
         const t = performance.now();
         try {
-            const html = await (await fetch(`${main.dataset.view}?${new URLSearchParams(q)}`)).text();
-            const tpl = document.createElement('template');
-            tpl.innerHTML = html.trim();
-            const img = document.importNode(tpl.content, true).querySelector('img'); // adopted, so it starts loading
-            await img.decode();
-            holder.replaceChildren(img);
-            timing.textContent = `f${q.frame} ${q.camera}: ${Math.round(performance.now() - t)} ms`;
+            await load(job.img, job.src);
+            shown.set(job.img, job.key);
+            if (job.main) { timing.textContent = `f${frame} ${live}: ${Math.round(performance.now() - t)} ms`; seek(frame); }
         } catch (e) {
-            timing.textContent = `f${q.frame}: render failed`;
+            if (job.main) timing.textContent = `f${frame}: render failed`;
+            shown.set(job.img, job.key); // don't retry the same picture in a loop
         } finally {
             busy = false;
             stage.classList.remove('loading');
-            if (wanted) show(); else if (playing) step();
+            pump();
         }
     }
 
-    function request() {
-        const frame = slider.value;
-        label.textContent = `f${frame}`;
-        wanted = { frame, camera: pick('camera'), preset: pick('preset') };
-        show();
-    }
-
-    let seekTimer;
-    function seek() {
+    // scene.set_frame, at most a few times a second, so the watch feed follows without flooding.
+    let lastSeek = 0, seekTimer;
+    function seek(frame) {
         clearTimeout(seekTimer);
-        seekTimer = setTimeout(() => fetch(main.dataset.seek.replace(/0$/, slider.value), { method: 'POST' }), 40);
+        const send = () => { lastSeek = performance.now(); fetch(main.dataset.seek.replace(/0$/, frame), { method: 'POST' }); };
+        if (performance.now() - lastSeek > 250) send(); else seekTimer = setTimeout(send, 250);
     }
 
-    function step() {
-        if (+slider.value >= +slider.max) { playing = false; playBtn.textContent = 'Play'; return; }
-        slider.value = Math.min(+slider.max, +slider.value + 3);
-        request(); seek();
+    // A cut: show the monitor's picture on the program monitor at once (small, but the same frame), then the full one.
+    function cut(camera) {
+        if (camera === live) return;
+        live = camera;
+        monitors.forEach((m) => {
+            const on = m.dataset.camera === camera;
+            m.classList.toggle('live', on);
+            m.setAttribute('aria-checked', on ? 'true' : 'false');
+        });
+        pgmTag.textContent = `PGM · ${camera}`;
+        const pgm = holder.querySelector('img');
+        const mon = monitors.find((m) => m.dataset.camera === camera).querySelector('img');
+        if (mon.complete && mon.naturalWidth) pgm.src = mon.src;
+        shown.delete(pgm);
+        pump();
     }
 
-    slider.addEventListener('input', () => { request(); seek(); });
-    document.querySelectorAll('input[type=radio]').forEach((r) => r.addEventListener('change', request));
-    playBtn.addEventListener('click', () => {
-        playing = !playing;
-        playBtn.textContent = playing ? 'Pause' : 'Play';
-        if (playing) { if (+slider.value >= +slider.max) slider.value = slider.min; step(); }
+    slider.addEventListener('input', () => { if (playing) { clockStart = performance.now(); frameStart = +slider.value; } pump(); });
+    document.querySelectorAll('input[name=preset]').forEach((r) => r.addEventListener('change', pump));
+    document.querySelectorAll('input[name=speed]').forEach((r) => r.addEventListener('change', () => {
+        if (playing) { clockStart = performance.now(); frameStart = +slider.value; }
+    }));
+    monitors.forEach((m) => m.addEventListener('click', () => cut(m.dataset.camera)));
+    playBtn.addEventListener('click', () => (playing ? stop() : start()));
+    document.addEventListener('keydown', (e) => {
+        if (e.target.matches?.('input[type=range]') && e.key.startsWith('Arrow')) return;
+        if (e.key >= '1' && e.key <= String(monitors.length)) cut(monitors[+e.key - 1].dataset.camera);
+        else if (e.key === ' ') { e.preventDefault(); playing ? stop() : start(); }
     });
+
+    // What the page rendered server-side already shows the starting frame.
+    const f0 = slider.value, p0 = pick('preset');
+    shown.set(holder.querySelector('img'), `${f0}|${live}|${p0}`);
+    monitors.forEach((m) => shown.set(m.querySelector('img'), `${f0}|${m.dataset.camera}|${p0}`));
 
     const lines = [];
     const feed = new EventSource(main.dataset.watch);

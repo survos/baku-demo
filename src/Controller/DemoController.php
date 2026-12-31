@@ -19,7 +19,7 @@ final class DemoController extends AbstractController
     {
     }
 
-    /** The page: a frame slider and camera picker driving <twig:baku_camera>, scene checks, and the watch feed. */
+    /** The page: a program monitor and one live monitor per camera, each a <twig:baku_camera>, scene checks, and the watch feed. */
     #[Route('/', name: 'app_demo', methods: ['GET'])]
     public function index(Request $request): Response
     {
@@ -43,20 +43,6 @@ final class DemoController extends AbstractController
             'preset' => $this->preset($request),
             'check' => $check,
             'check_ms' => 1000 * (microtime(true) - $t),
-        ]);
-    }
-
-    /** Just the <twig:baku_camera> for one frame and camera; the slider swaps it in. */
-    #[Route('/view', name: 'app_view', methods: ['GET'])]
-    public function view(Request $request): Response
-    {
-        $range = ['start' => 1, 'end' => 100000];
-
-        return $this->render('demo/_camera.html.twig', [
-            'session' => $this->tumble->session,
-            'camera' => $this->camera($request),
-            'frame' => $this->frame($request, $range),
-            'preset' => $this->preset($request),
         ]);
     }
 
