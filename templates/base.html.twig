@@ -41,8 +41,6 @@
             .chips { display: flex; flex-wrap: wrap; gap: 4px 6px; }
             .chip { font: 12px ui-monospace, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; }
             .chip b { font-weight: 600; }
-                    ul.tree { list-style: none; margin: 4px 0 0; padding-left: 16px; border-left: 1px solid var(--line); }
-            ul.tree li { margin: 4px 0; }
         </style>
         {% block stylesheets %}{% endblock %}
         {% block javascripts %}{% endblock %}
@@ -51,7 +49,6 @@
         <nav class="bar">
             <a class="brand" href="{{ path('app_catalog') }}">Baku remote</a>
             <span class="crumbs">{% block crumbs %}{% endblock %}</span>
-            <a href="{{ path('app_projects') }}" style="margin-left:auto">Projects</a>
         </nav>
         {% block body %}{% endblock %}
     </body>

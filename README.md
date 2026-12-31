@@ -1,7 +1,7 @@
 # Baku remote: a web front end for a headless Blender
 
 A small Symfony app that drives [Baku](https://github.com/anomalyco/baku), the warm headless Blender, entirely over
-a session's own socket. It uses four PHP packages:
+a session's own socket. It uses three PHP packages:
 
 - [`survos/baku`](https://packagist.org/packages/survos/baku): the client. It runs `ba`, holds a .blend in a named
   session, and talks to the session's socket (calls, `session.watch`, `scene.set_frame`).
@@ -9,13 +9,11 @@ a session's own socket. It uses four PHP packages:
   client and bundle share.
 - [`survos/baku-bundle`](https://packagist.org/packages/survos/baku-bundle): the Symfony bundle. It provides the
   `<twig:baku_camera>` component and its render route, scene checks, and the `baku:*` console commands.
-- [`survos/blend`](https://packagist.org/packages/survos/blend): reads a .blend file without Blender, into the same
-  inventory shape a live session reports. The [project inventory](#project-inventory) uses it.
 
 Baku has no window of its own. This app gives it a remote one: a catalog of what the Baku install holds, a page per
 scene with its cameras, shots, rigs, outliner and object metadata, and a monitor wall that renders and plays a scene
-from its warm session. No login. It ships one scene to drive, Tumble: 150 pieces dropping into a tray over a minute
-of rigid-body physics. A small Postgres database keeps an inventory of Blender projects from Git repositories.
+from its warm session. No database and no login. It ships one scene to drive, Tumble: 150 pieces dropping into a tray
+over a minute of rigid-body physics.
 
 ![The catalog: Baku sessions with their scenes read over each session's socket, and .blend files to look into or open](docs/catalog.jpg)
 
@@ -125,9 +123,7 @@ These steps go from an empty machine to the page. The app was tested on an Apple
 - PHP 8.5 or later, with the `ctype` and `iconv` extensions (`php -v`)
 - [Composer](https://getcomposer.org/download/) 2
 - The [Symfony CLI](https://symfony.com/download), for `symfony serve`
-- Git, and Git LFS if you want it installed (the inventory skips LFS downloads either way)
-- PostgreSQL (tested with 19) and PHP's `pdo_pgsql` extension, for the project inventory
-- The `zstd` command, for .blend files saved with compression (`brew install zstd`)
+- Git
 
 ### 2. Baku 0.7.5, pinned
 
@@ -179,17 +175,6 @@ Give the app its own secret in `.env.local`, which Git ignores. No committed fil
 
 ```bash
 echo "APP_SECRET=$(openssl rand -hex 16)" >> .env.local
-```
-
-Point the app at Postgres in `.env.local` too (the committed `.env` has only a placeholder), then create the database
-and its two tables:
-
-```bash
-echo 'DATABASE_URL="postgresql://USER:PASSWORD@127.0.0.1:5432/baku_demo?serverVersion=19&charset=utf8"' >> .env.local
-```
-
-```bash
-bin/console doctrine:database:create --if-not-exists && bin/console doctrine:migrations:migrate --no-interaction
 ```
 
 With the standard install above, the defaults are enough: `BAKU_HOME` stays empty, and the app runs `ba` from `PATH`
@@ -302,46 +287,9 @@ floor. On dev the app's socket client can still watch and snapshot a session, bu
 uses to seek, was removed on purpose; the replacement is asked about in
 [anomalyco/baku#745](https://github.com/anomalyco/baku/issues/745).
 
-## Project inventory
-
-A list of Blender projects, each a Git repository (usually on GitHub) or a folder downloaded by hand, with every
-`.blend` in it read by survos/blend. Nothing here needs Blender or Baku. Open **Projects** in the top bar, or
-`/projects`.
-
-```bash
-bin/console app:project:add https://github.com/OWNER/REPO
-```
-
-```bash
-bin/console app:project:scan
-```
-
-- **add** takes a clone URL or an absolute folder path, with `--branch`, `--title`, `--license` (an SPDX id such as
-  `CC-BY-4.0`), `--author`, and `--source` for where a folder was downloaded from.
-- **scan** (all projects, or one by id or URL) makes a shallow clone into `var/projects/<id>`, or updates it, with Git
-  LFS downloads skipped. It then reads every `.blend`. A file kept in LFS is a small pointer in the clone and is
-  recorded as "LFS, not fetched", not as an error. Linked libraries resolve relative to each file, so they are found
-  when they are inside the repository. The license is guessed from a `LICENSE` file when none was given.
-- **The project page** shows each file's counts, scenes, collection tree with its objects, linked libraries (found or
-  missing), images (packed, generated, found or missing) and every data-block by type.
-
-Two tables. `project` has the URL, branch, title, license, provenance, the commit last read and a `marking`, its place
-in the `project` state machine (`new`, `fetched`, `read`, `failed`; see `config/packages/workflow.yaml`).
-`blend_file` has the path, size, sha256, Blender version and the whole inventory as JSONB (`Inventory::toArray()`,
-with provenance: source URL at the commit, license, retrieval time). Later steps, such as rendering stills or
-transcribing the dialogue for timed text, would be new places and transitions after `read`, with their results in
-JSONB beside the inventory. They aren't built.
-
-The JSONB can be queried directly, for example files with missing linked libraries:
-
-```sql
-select path from blend_file, jsonb_array_elements(inventory->'libraries') l where (l->>'found')::bool is false;
-```
-
 ## Status and next steps
 
 Paused on 2026-12-30 at tag `v0.1-catalog`. Everything above works on Baku 0.7.5 with survos/baku-bundle 2.47.62.
-The project inventory was added on 2026-12-31 with survos/blend 2.47.64; it has no seed projects yet.
 
 This is a web GUI for Baku: a window onto a session for people checking what agents did. It inspects, previews,
 plays and compares. It is not an editor, and that is deliberate: agents change scenes over RPC and MCP, and this

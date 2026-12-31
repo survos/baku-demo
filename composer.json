@@ -7,12 +7,7 @@
         "php": ">=8.4",
         "ext-ctype": "*",
         "ext-iconv": "*",
-        "doctrine/doctrine-bundle": "^3.4",
-        "doctrine/doctrine-migrations-bundle": "^4.0",
-        "doctrine/orm": "^3.8",
-        "survos/baku": "^2.47.64",
         "survos/baku-bundle": "^2.47.62",
-        "survos/blend": "^2.47.64",
         "symfony/console": "8.1.*",
         "symfony/dotenv": "8.1.*",
         "symfony/flex": "^2",
@@ -21,7 +16,6 @@
         "symfony/twig-bundle": "8.1.*",
         "symfony/ux-twig-component": "^3.9",
         "symfony/validator": "8.1.*",
-        "symfony/workflow": "8.1.*",
         "symfony/yaml": "8.1.*"
     },
     "require-dev": {
