@@ -105,9 +105,6 @@ git clone <this repository> baku-demo && cd baku-demo
 composer install
 ```
 
-> **Not yet:** `survos/baku-bundle` (2.47.62) is waiting to be listed on Packagist, so `composer.json` doesn't
-> require it yet. Once it is listed, `composer require survos/baku-bundle:^2.47.62` adds it, and this note goes away.
-
 With the standard install above, the defaults are enough: `BAKU_HOME` stays empty, and the app runs `ba` from `PATH`
 and finds sessions in `~/.baku`. If Baku lives in its own directory instead (a self-contained install with `bin/ba`,
 `runtime/`, `cache/` and `xdg/`), put that directory in `.env.local`:

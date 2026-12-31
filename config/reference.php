@@ -752,6 +752,29 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         collect_components?: bool|Param, // Collect components instances // Default: true
  *     },
  * }
+ * @psalm-type SurvosKitConfig = array{
+ *     webhook?: array{
+ *         http_client?: scalar|Param|null, // Default: null
+ *         transports?: list<scalar|Param|null>,
+ *     },
+ * }
+ * @psalm-type SurvosBakuConfig = array{
+ *     routes_enabled?: bool|Param, // Set false to manage this bundle's routes manually in your app. Bundles exposing sensitive routes (e.g. running console commands) should default this off. // Default: true
+ *     route_prefix?: scalar|Param|null, // URL prefix applied to all routes from this bundle. // Default: "/baku"
+ *     locale_prefix?: bool|Param, // Prepend {_locale} (constrained to kernel.enabled_locales) to this bundle's route prefix, e.g. /{_locale}/f instead of /f -- for bundles whose routes are meant to be shared/bookmarked, so the URL itself carries the locale instead of a query param. // Default: false
+ *     home?: scalar|Param|null, // A self-contained Baku install (bin/ba, runtime/, cache/shaders, xdg/), such as %env(default::BAKU_HOME)%. Empty uses `ba` from PATH with Baku's defaults. // Default: null
+ *     runtime_dir?: scalar|Param|null, // Where sessions keep their sockets and tokens. Defaults to <home>/runtime, else BAKU_RUNTIME_DIR, else ~/.baku. // Default: null
+ *     socket?: bool|Param, // Talk to running sessions over their own socket (about 0.03 ms a call). Off sends every call through `ba`. // Default: true
+ *     working_dir?: scalar|Param|null, // Working directory for `ba`. // Default: "%kernel.project_dir%"
+ *     output_dir?: scalar|Param|null, // Absolute directory for renders this app asks for (camera stills and the like). Baku resolves relative paths against its own directory, so the bundle always passes absolute ones under this. // Default: "%kernel.project_dir%/var/baku"
+ *     camera?: array{ // The baku_camera Twig component and its image route.
+ *         role?: scalar|Param|null, // Who may render a session camera outside debug mode. The route can render any running session's scene. // Default: "ROLE_ADMIN"
+ *         preset?: "workbench"|"eevee_fast"|"scene"|"wireframe"|"eevee_full"|Param, // Default: "workbench"
+ *         width?: int|Param, // Default: 640
+ *         height?: int|Param, // Default: 360
+ *         max_age?: int|Param, // Seconds a rendered still is reused for the same session, camera, frame and size. // Default: 2
+ *     },
+ * }
  * @psalm-type ConfigType = array{
  *     imports?: ImportsConfig,
  *     parameters?: ParametersConfig,
@@ -759,6 +782,8 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *     framework?: FrameworkConfig,
  *     twig?: TwigConfig,
  *     twig_component?: TwigComponentConfig,
+ *     survos_kit?: SurvosKitConfig,
+ *     survos_baku?: SurvosBakuConfig,
  *     "when@dev"?: array{
  *         imports?: ImportsConfig,
  *         parameters?: ParametersConfig,
@@ -767,6 +792,8 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         debug?: DebugConfig,
  *         twig?: TwigConfig,
  *         twig_component?: TwigComponentConfig,
+ *         survos_kit?: SurvosKitConfig,
+ *         survos_baku?: SurvosBakuConfig,
  *     },
  *     "when@prod"?: array{
  *         imports?: ImportsConfig,
@@ -775,6 +802,8 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         framework?: FrameworkConfig,
  *         twig?: TwigConfig,
  *         twig_component?: TwigComponentConfig,
+ *         survos_kit?: SurvosKitConfig,
+ *         survos_baku?: SurvosBakuConfig,
  *     },
  *     "when@test"?: array{
  *         imports?: ImportsConfig,
@@ -783,6 +812,8 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         framework?: FrameworkConfig,
  *         twig?: TwigConfig,
  *         twig_component?: TwigComponentConfig,
+ *         survos_kit?: SurvosKitConfig,
+ *         survos_baku?: SurvosBakuConfig,
  *     },
  *     ...<string, ExtensionType|array{ // extra keys must follow the when@%env% pattern or match an extension alias
  *         imports?: ImportsConfig,

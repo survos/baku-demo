@@ -1,4 +1,10 @@
 {
+    "survos/baku-bundle": {
+        "version": "2.47.62"
+    },
+    "survos/kit-bundle": {
+        "version": "2.45.94"
+    },
     "symfony/console": {
         "version": "8.1",
         "recipe": {
