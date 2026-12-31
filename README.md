@@ -1,4 +1,4 @@
-# Baku demo: Tumble
+# Baku remote: a web front end for a headless Blender
 
 A small Symfony app that drives [Baku](https://github.com/anomalyco/baku), the warm headless Blender, entirely over
 a session's own socket. It uses three PHP packages:
@@ -10,26 +10,55 @@ a session's own socket. It uses three PHP packages:
 - [`survos/baku-bundle`](https://packagist.org/packages/survos/baku-bundle): the Symfony bundle. It provides the
   `<twig:baku_camera>` component and its render route, scene checks, and the `baku:*` console commands.
 
-No database and no login: just one physics scene and one page that drives it.
+Baku has no window of its own. This app gives it a remote one: a catalog of what the Baku install holds, a page per
+scene with its cameras, shots, rigs, outliner and object metadata, and a monitor wall that renders and plays a scene
+from its warm session. No database and no login. It ships one scene to drive, Tumble: 150 pieces dropping into a tray
+over a minute of rigid-body physics.
 
-![The demo page: the program monitor and one live monitor per camera, all rendered by the warm session, with the frame slider, baku:check findings and the baku:watch feed](docs/screenshot.jpg)
+![The catalog: Baku sessions with their scenes read over each session's socket, and .blend files to look into or open](docs/catalog.jpg)
+
+![A scene page: workbench previews from each camera, the custom properties on the scene's objects summarised per key, and the outliner](docs/scene.jpg)
+
+![The monitors: the program monitor and one live monitor per camera, all rendered by the warm session, with the frame slider, baku:check findings and the baku:watch feed](docs/screenshot.jpg)
 
 ## What it shows
 
-- **`<twig:baku_camera>`, as an AV room.** Each picture is an `<img>` that the bundle's `/baku/camera/{session}.png`
+- **The catalog** (`/`). Every Baku session from `session.list`: for a running one, its file, frame range, engine and
+  contents from `scene.inspect` and `session.info` over the session's own socket, and a flag when the file on disk
+  was rebuilt after the session opened it. A parked session is listed by name only; listing never wakes one. Below
+  that, the `.blend` files under `BAKU_DEMO_SCENES`, with the session holding each one and buttons to open or reload
+  it in a warm session of its own (`baku-demo-<name>`).
+- **What's in a file without opening it** (`/file?path=…`). `asset.library` reads a `.blend`'s index, not its
+  scene: data-block names by type, plus every asset with its description, tags and catalog. A small session of the
+  app's own, `baku-demo-library`, does the reading and keeps an empty scene, so a 45 MB scene costs nothing to look
+  into. It takes a few milliseconds per file.
+- **A scene page** (`/s/{session}`). One detailed `scene.inspect` (under 20 ms even for a 470-object scene) gives:
+  - the cameras, with a workbench preview from each;
+  - the shots, meaning timeline markers bound to cameras, each linking to the monitors at its first frame;
+  - the rigs;
+  - the collection tree with objects nested under their parents, filterable by name, type or property value;
+  - the custom properties found on objects, summarised per key (how many objects carry it, the commonest values).
+  Click an object for `scene.object_inspect`: transform, mesh, materials, modifiers, animated channels and its own
+  properties. Sessions that belong to other apps are shown read-only, with no renders, seeks or shutdowns.
+- **Metadata in the file.** The Tumble build stamps each piece with custom properties (`role`, `shape`, `finish`,
+  `size_m`, `mass_kg`, `drop_frame`), so the scene page can answer "show me the metal pieces" from the scene
+  itself. A film production would stamp its catalog keys the same way, so that anything reading a scene over RPC
+  can tell which character, prop or set an object is.
+- **`<twig:baku_camera>`, as an AV room** (`/s/{session}/room`). Each picture is an `<img>` that the bundle's `/baku/camera/{session}.png`
   route fills by calling `render.frame` in the warm session. The program monitor shows the live camera at 960×540,
-  and below it one 320×180 monitor per camera follows the same frame. Click a monitor, or press 1–3, to cut to it:
+  and below it one 320×180 monitor per camera (whatever cameras the scene has) follows the same frame. Click a
+  monitor, or press 1–9, to cut to it:
   its picture goes up at once and the full frame follows. Each monitor starts as a component in the page, and the
   script only changes the frame, camera and preset in its URL. Renders run one at a time, program first. An EEVEE
   frame at 960×540 takes about 120–200 ms with the whole pile in view; workbench is faster.
 - **Play, on a clock.** Play follows real time (or ¼× and ½×), so slow renders drop frames instead of slowing the
   film, and frames the bundle has already rendered (it keeps them five minutes) don't speed it up. Space plays and
   pauses.
-- **`Baku::hold()`.** The page and `app:tour` open `assets/blend/tumble.blend` in the session `baku-demo-tumble`
-  only when the session holds another file or the .blend changed. Otherwise that takes a few milliseconds.
-- **`baku:check`.** `scene.validate` plus `scene.lint` over all 1800 frames, flattened into findings by `SceneCheck`.
-  The lint takes about 14 s over 150 pieces, so the page keeps the answer per `.blend` (size and modification time):
-  the first load after a rebuild waits for it, later ones don't. It reports the 20 deepest overlaps, up to 79 mm,
+- **`Baku::hold()`.** Open, Reload and `app:tour` open a file in its session only when the session holds another
+  file or the .blend changed. Otherwise that takes a few milliseconds.
+- **`baku:check`.** `scene.validate` on every load of the monitors, and on request `scene.lint` over every frame,
+  flattened into findings by `SceneCheck`. The lint takes about 14 s over Tumble's 150 pieces, so the page keeps its
+  answer per file version. It reports the 20 deepest overlaps, up to 79 mm,
   mostly where the pile shifts under new arrivals around 30 s. Those are real findings from the physics bake, not
   fixtures.
 - **`baku:watch`.** `session.watch` streams to the page as server-sent events, one line per change. The slider also
@@ -140,11 +169,21 @@ BAKU_HOME=/path/to/baku
 symfony serve
 ```
 
-Open the page it prints, usually <https://127.0.0.1:8000/>. The first request starts the session `baku-demo-tumble`
-and opens the scene with `Baku::hold()`, which takes a fraction of a second (longer the very first time Baku compiles
-its shaders), then runs the scene check, about 14 s the first time. After that every frame comes from the warm
-session. To use another session name, set
-`BAKU_DEMO_SESSION` in `.env.local`.
+Open the page it prints, usually <https://127.0.0.1:8000/>, and press **Open** beside `tumble.blend`. That starts
+the session `baku-demo-tumble` and opens the scene with `Baku::hold()`, which takes a fraction of a second (longer the
+very first time Baku compiles its shaders). Then **Monitors** plays it; every frame comes from the warm session.
+
+Two settings in `.env.local` widen what the catalog shows:
+
+```bash
+# more .blend files to list and open: folders, or globs (comma-separated)
+BAKU_DEMO_SCENES=assets/blend,/path/to/library,/path/to/renders/*/scene.blend
+# which sessions this app may render, seek and shut down; others are shown read-only
+BAKU_DEMO_SESSIONS=baku-demo-*
+```
+
+If a `plan.json` with a `title` and `heading` sits beside a listed file, the catalog uses them as its name, so a
+folder of hashed scene bakes reads as "BAGGAGE 02" and so on.
 
 The console version needs no server:
 
@@ -156,10 +195,11 @@ The camera route can render any running session's scene. So outside debug mode i
 `config/packages/survos_baku.yaml`), and this demo, which has no login, is meant to run in the `dev` environment it
 ships with.
 
-When you are done, shut the session down:
+When you are done, press **Shut down** on a scene page, or:
 
 ```bash
 ba --session baku-demo-tumble session.shutdown
+ba --session baku-demo-library session.shutdown
 ```
 
 An idle session also parks by itself after about 10 minutes, and the next page load wakes it.
@@ -178,6 +218,8 @@ stress test of rigid-body physics in a warm session:
 - A piece waits as a kinematic body under the floor, where no camera sees it. Three frames before its drop it jumps
   to its spot above the tray and holds still; then it is released, so it falls from rest.
 - The cameras are `Push` (the film's slow push-in, now over the whole minute), `Top` and `Side`.
+- Every piece carries custom properties saying what it is: `role` (`piece`; the floor and tray walls are `set`),
+  `shape`, `finish` (`matte`, `gloss` or `metal`), `size_m`, `mass_kg` and `drop_frame`.
 
 Blender's Bullet solver bakes the physics, and the sound is left out.
 

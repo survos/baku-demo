@@ -1,0 +1,70 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ blend.title ?? blend.label ~ '.blend' }}{% endblock %}
+{% block crumbs %}/ {{ blend.title ?? blend.label ~ '.blend' }}{% endblock %}
+
+{% block body %}
+<main class="page">
+    <div style="display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;align-items:flex-start">
+        <div>
+            <h1>{{ blend.title ?? blend.label ~ '.blend' }}</h1>
+            <p class="sub" style="margin:0">{{ (blend.bytes / 1048576)|number_format(1) }} MB · written by Blender {{ lib.version|join('.') }} ·
+                {{ lib.datablock_count }} data-blocks · {{ lib.asset_count }} asset{{ lib.asset_count == 1 ? '' : 's' }}
+                <span class="note">· asset.library {{ lib.elapsed_ms|number_format(1) }} ms in Baku{{ read_ms > 50 ? ', ' ~ read_ms|round ~ ' ms here' : ', cached' }}</span></p>
+            <p class="note" style="margin:2px 0 18px"><code>{{ blend.path|short_path }}</code></p>
+        </div>
+        <div>
+            {% if blend.session %}
+                <a class="button primary" href="{{ path('app_scene', {session: blend.session}) }}">Held by {{ blend.session }}</a>
+            {% else %}
+                <form class="inline" method="post" action="{{ path('app_open') }}"><input type="hidden" name="path" value="{{ blend.path }}"><button class="primary">Open in a session</button></form>
+            {% endif %}
+        </div>
+    </div>
+    <p class="note" style="margin-top:0">Read from the file's index by <code>asset.library</code> in the small <code>baku-demo-library</code> session, without
+        loading the scene: nothing here took memory for the file's meshes.</p>
+
+    {% if lib.assets %}
+        {% set byCatalog = {} %}
+        {% for a in lib.assets %}{% set byCatalog = byCatalog|merge({(a.catalog ?: '(no catalog)'): (byCatalog[a.catalog ?: '(no catalog)'] ?? [])|merge([a])}) %}{% endfor %}
+        <section class="card">
+            <h2>Assets · {{ lib.asset_count }}</h2>
+            <p class="note" style="margin-top:0">Data-blocks marked as assets, with the description, tags and catalog stored in the file. A production
+                can keep its catalog here (one asset per character, prop or set), and any session can list it the same way.</p>
+            {% for catalog, assets in byCatalog %}
+                <h3 style="margin:14px 0 6px;font-size:14px">{{ catalog }} <span class="note">{{ assets|length }}</span></h3>
+                <table class="grid">
+                    <thead><tr><th>Asset</th><th>Type</th><th>Description</th><th>Tags</th></tr></thead>
+                    <tbody>
+                    {% for a in assets %}
+                        <tr>
+                            <td><code>{{ a.name }}</code></td>
+                            <td class="note">{{ a.type|trim('s', 'right') }}</td>
+                            <td>{{ a.description ?: '–' }}{% if a.author %} <span class="note">by {{ a.author }}</span>{% endif %}{% if a.license %} <span class="note">({{ a.license }})</span>{% endif %}</td>
+                            <td class="chips">{% for t in a.tags %}<span class="chip">{{ t }}</span>{% endfor %}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            {% endfor %}
+        </section>
+    {% else %}
+        <section class="card"><h2>Assets</h2><p class="note" style="margin:0">Nothing in this file is marked as an asset, so it carries no
+            descriptions, tags or catalogs. Its contents are listed below by type.</p></section>
+    {% endif %}
+
+    <section class="card">
+        <h2>Data-blocks by type</h2>
+        <table class="grid">
+            <tbody>
+            {% for type, names in lib.datablocks %}
+                <tr>
+                    <td style="width:120px"><b>{{ type }}</b> <span class="note">{{ names|length }}</span></td>
+                    <td class="chips">{% for n in names|slice(0, 60) %}<span class="chip">{{ n }}</span>{% endfor %}{% if names|length > 60 %}<span class="note">+{{ names|length - 60 }} more</span>{% endif %}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </section>
+</main>
+{% endblock %}

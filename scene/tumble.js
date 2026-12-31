@@ -105,6 +105,8 @@ const floorMat = material('Concrete', { albedo: [0.42, 0.40, 0.37], roughness: 0
 const floor = link(D.objects.new('Floor', boxMesh('Floor', 80, 80, 0.02)), set);
 floor.location = [0, 0, -0.01];
 floor.data.materials.append(floorMat);
+floor['role'] = 'set';
+floor['surface'] = 'concrete';
 rigid(floor, { passive: true, shape: 'BOX', friction: 0.8, restitution: 0.5 });
 
 // Wooden tray: four static walls.
@@ -118,6 +120,8 @@ for (let k = 0; k < 4; k++) {
   const ob = link(D.objects.new(name, boxMesh(name, size[0], size[2], size[1])), set);
   ob.location = B(at[0], at[1], at[2]);
   ob.data.materials.append(woodMat);
+  ob['role'] = 'set';
+  ob['surface'] = 'wood';
   bevel(ob, 0.01);
   rigid(ob, { passive: true, shape: 'BOX', friction: 0.6, restitution: 0.3 });
 }
@@ -217,6 +221,16 @@ for (let i = 0; i < COUNT; i++) {
 
   // Park it under the floor until its drop: a 15-wide grid, 0.8 m apart, 3 m down.
   const drop = dropFrame(i);
+
+  // What the piece is, kept on the object as custom properties. Anything that reads the scene over RPC sees them in
+  // scene.inspect (`custom_props`), the way a production would stamp its catalog keys on characters and props.
+  const f = hash01(i, 23);
+  ob['role'] = 'piece';
+  ob['shape'] = kind.toLowerCase();
+  ob['finish'] = f < 0.35 ? 'matte' : f < 0.68 ? 'gloss' : 'metal';
+  ob['size_m'] = Math.round(1000 * (ball ? 2 * radius : Math.max(size[0], size[1], size[2]))) / 1000;
+  ob['mass_kg'] = Math.round(1000 * 32 * volume) / 1000;
+  ob['drop_frame'] = drop;
   if (drop > 1) {
     const park = [-6 + 0.8 * (i % 15), -6 + 0.8 * Math.floor(i / 15), -3];
     const there = ob.location;

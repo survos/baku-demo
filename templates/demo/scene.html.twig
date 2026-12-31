@@ -1,0 +1,249 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ session }}{% endblock %}
+{% block crumbs %}/ <a href="{{ path('app_scene', {session: session}) }}">{{ session }}</a>{% endblock %}
+
+{% block stylesheets %}
+<style>
+    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; flex-wrap: wrap; margin-bottom: 18px; }
+    .head .actions { display: flex; gap: 8px; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
+    @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+    .tree { font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 640px; overflow: auto; }
+    .tree details { margin-left: 14px; }
+    .tree > details { margin-left: 0; }
+    .tree summary { cursor: pointer; list-style: revert; }
+    .tree summary .n { color: var(--muted); }
+    .tree ul { list-style: none; margin: 0 0 0 14px; padding: 0; }
+    .tree li > ul { margin-left: 18px; }
+    .tree .obj { cursor: pointer; border-radius: 3px; padding: 0 4px; }
+    .tree .obj:hover { background: var(--line); }
+    .tree .obj.sel { background: var(--accent); color: #fff; }
+    .tree .t { display: inline-block; min-width: 5.5ch; color: var(--muted); font-size: 11px; }
+    .tree .dot { color: var(--accent); }
+    .tree.filtered li:not(.hit) { display: none; }
+    .filter { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+    .filter input[type=search] { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; flex: 1; min-width: 160px; }
+    .filter select { font: inherit; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; }
+    aside.detail { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
+    .cams { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+    .cam { display: block; text-decoration: none; }
+    .cam .pic { aspect-ratio: 16 / 9; background: #222; border-radius: 5px; overflow: hidden; }
+    .cam .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .cam .name { font: 12px ui-monospace, monospace; margin-top: 4px; overflow-wrap: anywhere; }
+    .values { display: flex; flex-wrap: wrap; gap: 4px; }
+</style>
+{% endblock %}
+
+{% block body %}
+{% set mine = drivable %}
+<main class="page" data-object="{{ path('app_object', {session: session}) }}">
+    <div class="head">
+        <div>
+            <h1>{{ scene.title ?? (scene.blend ? scene.blend|split('/')|last : 'Unsaved scene') }} <span class="note">in <code>{{ session }}</code></span></h1>
+            <p class="sub" style="margin:0">
+                {{ scene.scene }} · f{{ scene.start }}–{{ scene.end }} at {{ scene.fps }} fps
+                ({{ ((scene.end - scene.start + 1) / scene.fps)|number_format(1) }} s) · {{ scene.engine|replace({'BLENDER_': ''}) }} {{ scene.resolution|join('×') }}
+                · {{ scene.objects }} objects{% if scene.dirty %} · <span title="Baku's dirty flag: the session differs from the file, which a frame change already counts as">unsaved state</span>{% endif %}
+                <span class="note">· scene.inspect {{ scene.inspect_ms|round }} ms</span>
+            </p>
+            {% if scene.blend %}<p class="note" style="margin:2px 0 0"><code>{{ scene.blend|short_path }}</code></p>{% endif %}
+        </div>
+        <div class="actions">
+            {% if mine and scene.cameras %}<a class="button primary" href="{{ path('app_room', {session: session}) }}">Monitors</a>{% endif %}
+            {% if mine %}<form class="inline" method="post" action="{{ path('app_shutdown', {session: session}) }}" onsubmit="return confirm('Shut down {{ session }}? Its scene leaves memory.')"><button>Shut down</button></form>{% endif %}
+        </div>
+    </div>
+    {% if not mine %}
+        <p class="note">This session belongs to another app, so this page only reads it: no renders, seeks or shutdowns. Open the same file
+            here (list its folder in <code>BAKU_DEMO_SCENES</code>) to drive a copy.</p>
+    {% endif %}
+
+    {% if scene.cameras %}
+    <section class="card">
+        <h2>Cameras · {{ scene.cameras|length }}</h2>
+        <div class="cams">
+            {% for c in scene.camera_rows %}
+                {% set href = mine ? path('app_room', {session: session, camera: c.name}) : '#' %}
+                <a class="cam" href="{{ href }}" title="lens {{ c.lens }} mm{{ c.name == scene.camera ? ', the scene camera' }}">
+                    {% if mine %}
+                        <div class="pic"><twig:baku_camera session="{{ session }}" camera="{{ c.name }}" frame="{{ scene.frame }}" preset="workbench" width="320" height="180" loading="lazy" alt="{{ c.name }}" /></div>
+                    {% endif %}
+                    <div class="name">{{ c.name }}{% if c.name == scene.camera %} <span class="pill running">scene</span>{% endif %} <span class="note">{{ c.lens }} mm</span></div>
+                </a>
+            {% endfor %}
+        </div>
+        {% if mine %}<p class="note" style="margin:8px 0 0">Workbench previews at f{{ scene.frame }}, rendered by the session. Click one to open the monitors on it.</p>{% endif %}
+    </section>
+    {% endif %}
+
+    <div class="layout">
+        <div>
+            {% if scene.shots %}
+            <section class="card">
+                <h2>Shots · {{ scene.shots|length }}</h2>
+                <p class="note" style="margin-top:0">Timeline markers bound to cameras: each marker switches the scene camera at its frame.</p>
+                <table class="grid">
+                    <thead><tr><th>Shot</th><th>Camera</th><th>Frames</th><th>Length</th></tr></thead>
+                    <tbody>
+                    {% for s in scene.shots %}
+                        <tr>
+                            <td>{% if mine %}<a href="{{ path('app_room', {session: session, camera: s.camera, frame: s.frame_start}) }}"><code>{{ s.name }}</code></a>{% else %}<code>{{ s.name }}</code>{% endif %}</td>
+                            <td><code>{{ s.camera }}</code></td>
+                            <td>{{ s.frame_start }}–{{ s.frame_end }}</td>
+                            <td>{{ (s.frame_count / scene.fps)|number_format(1) }} s</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </section>
+            {% endif %}
+
+            {% if scene.rigs %}
+            <section class="card">
+                <h2>Rigs · {{ scene.rigs|length }}</h2>
+                <p class="note" style="margin-top:0">Armatures: usually one per character.</p>
+                <table class="grid">
+                    <thead><tr><th>Armature</th><th>Bones</th><th>Children</th><th>Bones (first few)</th></tr></thead>
+                    <tbody>
+                    {% for r in scene.rigs %}
+                        <tr>
+                            <td><a href="#" class="pick" data-name="{{ r.name }}"><code>{{ r.name }}</code></a></td>
+                            <td>{{ r.bones }}</td>
+                            <td>{{ (scene.children[r.name] ?? [])|length }}</td>
+                            <td class="note">{{ r.bone_names|slice(0, 8)|join(', ') }}{{ r.bone_names|length > 8 ? ' …' }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </section>
+            {% endif %}
+
+            <section class="card">
+                <h2>Custom properties</h2>
+                {% if scene.prop_keys %}
+                    <p class="note" style="margin-top:0">Metadata stored on the objects themselves ({{ scene.with_props|length }} of {{ scene.objects }} carry some).
+                        This is where a production's catalog keys go, so anything reading the scene over RPC can tell which character, prop or set an object is.</p>
+                    <table class="grid">
+                        <thead><tr><th>Property</th><th>Objects</th><th>Values</th></tr></thead>
+                        <tbody>
+                        {% for key, k in scene.prop_keys %}
+                            <tr>
+                                <td><code>{{ key }}</code></td>
+                                <td>{{ k.objects|length }}</td>
+                                <td class="values">
+                                    {% if k.min is defined %}<span class="chip">{{ k.min }} … {{ k.max }}</span>{% endif %}
+                                    {% for v, n in k.values|slice(0, 8, true) %}<a href="#" class="chip filter-prop" data-key="{{ key }}" data-value="{{ v }}">{{ v }} <b>{{ n }}</b></a>{% endfor %}
+                                    {% if k.values|length > 8 %}<span class="note">+{{ k.values|length - 8 }} more</span>{% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                {% else %}
+                    <p class="note" style="margin:0">No object in this scene carries custom properties, so nothing here says which catalog entity an
+                        object is; only the names hint at it.</p>
+                {% endif %}
+            </section>
+
+            <section class="card">
+                <h2>Outliner</h2>
+                <div class="filter">
+                    <input type="search" id="q" placeholder="Filter objects by name or property value">
+                    <select id="type"><option value="">all types</option>{% for t, n in scene.counts %}<option value="{{ t }}">{{ t|lower }} ({{ n }})</option>{% endfor %}</select>
+                </div>
+                <div class="tree" id="tree">
+                    {% macro obj(name, scene) %}
+                        {% set o = scene.objects_by_name[name] ?? null %}
+                        {% if o %}
+                        <li data-type="{{ o.type }}" data-search="{{ (name ~ ' ' ~ (o.props|map((v, k) => k ~ '=' ~ (v is iterable ? v|json_encode : v))|join(' ')))|lower }}">
+                            <span class="obj" data-name="{{ name }}"><span class="t">{{ o.type|lower|slice(0, 5) }}</span>{{ name }}{% if o.props %} <span class="dot" title="{{ o.props|length }} custom properties">●</span>{% endif %}{% if o.hidden %} <span class="note">hidden</span>{% endif %}</span>
+                            {% if scene.children[name] is defined %}
+                                <ul>{% for c in scene.children[name] %}{{ _self.obj(c, scene) }}{% endfor %}</ul>
+                            {% endif %}
+                        </li>
+                        {% endif %}
+                    {% endmacro %}
+                    {% macro coll(c, scene, open) %}
+                        <details {{ open ? 'open' }}>
+                            <summary>{{ c.name }} <span class="n">{{ c.count }}</span></summary>
+                            {% for child in c.children %}{{ _self.coll(child, scene, false) }}{% endfor %}
+                            {% if c.roots %}<ul>{% for n in c.roots %}{{ _self.obj(n, scene) }}{% endfor %}</ul>{% endif %}
+                        </details>
+                    {% endmacro %}
+                    {% for c in scene.tree %}{{ _self.coll(c, scene, true) }}{% endfor %}
+                </div>
+                <p class="note" style="margin:8px 0 0">Collections from <code>scene.inspect</code>; objects nest under their parents. ● marks custom properties. Click an object for its detail.</p>
+            </section>
+
+            {% if scene.lights or scene.material_rows %}
+            <section class="card">
+                <h2>Lights · {{ scene.lights|length }} &nbsp; Materials · {{ scene.materials }} &nbsp; Actions · {{ scene.actions }}</h2>
+                <div class="chips">
+                    {% for l in scene.lights %}<span class="chip" title="{{ l.energy }} W">{{ l.name }} <b>{{ l.type|lower }}</b></span>{% endfor %}
+                </div>
+                <div class="chips" style="margin-top:8px">
+                    {% for m in scene.material_rows|slice(0, 40) %}<span class="chip">{{ m.name }}</span>{% endfor %}
+                    {% if scene.material_rows|length > 40 %}<span class="note">+{{ scene.material_rows|length - 40 }} more</span>{% endif %}
+                </div>
+            </section>
+            {% endif %}
+        </div>
+
+        <aside class="detail">
+            <section id="detail"><h2>Object</h2><p class="note" style="margin:0">Pick an object in the outliner or a rig above.</p></section>
+        </aside>
+    </div>
+</main>
+
+<script>
+(() => {
+    const main = document.querySelector('main');
+    const tree = document.getElementById('tree');
+    const detail = document.getElementById('detail');
+    const q = document.getElementById('q');
+    const type = document.getElementById('type');
+
+    async function show(name) {
+        tree.querySelectorAll('.obj.sel').forEach((e) => e.classList.remove('sel'));
+        const el = [...tree.querySelectorAll('.obj')].find((e) => e.dataset.name === name);
+        if (el) { el.classList.add('sel'); el.closest('details')?.setAttribute('open', ''); }
+        detail.innerHTML = `<h2>Object</h2><p class="note">reading <code>${name}</code>…</p>`;
+        const t = performance.now();
+        const r = await fetch(`${main.dataset.object}?name=${encodeURIComponent(name)}`);
+        detail.innerHTML = await r.text();
+        const ms = detail.querySelector('[data-ms]');
+        if (ms) ms.textContent = `${Math.round(performance.now() - t)} ms`;
+    }
+    tree.addEventListener('click', (e) => { const o = e.target.closest('.obj'); if (o) show(o.dataset.name); });
+    document.querySelectorAll('.pick').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); show(a.dataset.name); }));
+    detail.addEventListener('click', (e) => { const a = e.target.closest('.pick'); if (a) { e.preventDefault(); show(a.dataset.name); } });
+
+    function filter() {
+        const words = q.value.trim().toLowerCase();
+        const t = type.value;
+        const on = words !== '' || t !== '';
+        tree.classList.toggle('filtered', on);
+        tree.querySelectorAll('li').forEach((li) => li.classList.remove('hit'));
+        if (!on) return;
+        tree.querySelectorAll('li').forEach((li) => {
+            if ((!t || li.dataset.type === t) && (!words || li.dataset.search.includes(words))) {
+                // keep its ancestors visible too
+                for (let p = li; p && p !== tree; p = p.parentElement) {
+                    if (p.tagName === 'LI') p.classList.add('hit');
+                    if (p.tagName === 'DETAILS') p.open = true;
+                }
+            }
+        });
+    }
+    q.addEventListener('input', filter);
+    type.addEventListener('change', filter);
+    document.querySelectorAll('.filter-prop').forEach((a) => a.addEventListener('click', (e) => {
+        e.preventDefault();
+        q.value = `${a.dataset.key}=${a.dataset.value}`.toLowerCase();
+        filter();
+        tree.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }));
+})();
+</script>
+{% endblock %}

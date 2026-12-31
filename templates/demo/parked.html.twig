@@ -1,0 +1,16 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ session }}{% endblock %}
+{% block crumbs %}/ {{ session }}{% endblock %}
+
+{% block body %}
+<main class="page">
+    <h1><code>{{ session }}</code> is parked</h1>
+    <p class="sub">Its scene is saved to disk and out of memory, so there is no socket to ask. This page never wakes a session by itself.</p>
+    {% if drivable %}
+        <form method="post" action="{{ path('app_wake', {session: session}) }}"><button class="primary">Wake it</button></form>
+    {% else %}
+        <p class="note">It belongs to another app; that app wakes it when it needs it.</p>
+    {% endif %}
+</main>
+{% endblock %}

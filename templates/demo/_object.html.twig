@@ -1,0 +1,33 @@
+<h2>{{ o.type|default('object')|lower }} · <span data-ms class="note"></span></h2>
+<h3 style="margin:0 0 8px;font:600 15px ui-monospace,monospace;overflow-wrap:anywhere">{{ name }}</h3>
+<dl>
+    {% if o.parent %}<dt>parent</dt><dd><a href="#" class="pick" data-name="{{ o.parent }}"><code>{{ o.parent }}</code></a></dd>{% endif %}
+    {% if o.collections %}<dt>in</dt><dd>{{ o.collections|join(', ') }}</dd>{% endif %}
+    {% if o.transform.location is defined %}<dt>location</dt><dd><code>{{ o.transform.location|map(v => v|number_format(3))|join(', ') }}</code></dd>{% endif %}
+    {% if o.transform.scale is defined %}<dt>scale</dt><dd><code>{{ o.transform.scale|map(v => v|number_format(3))|join(', ') }}</code></dd>{% endif %}
+    {% if o.world_bbox.size is defined %}<dt>size</dt><dd><code>{{ o.world_bbox.size|map(v => v|number_format(3))|join(' × ') }} m</code></dd>{% endif %}
+    {% if o.mesh %}<dt>mesh</dt><dd>{% for k, v in o.mesh %}{% if v is not iterable %}{{ k|replace({'_': ' '}) }} {{ v }}{{ not loop.last ? ' · ' }}{% endif %}{% endfor %}</dd>{% endif %}
+    {% if o.materials %}<dt>materials</dt><dd>{{ o.materials|map(m => m.name ?? m)|join(', ') }}</dd>{% endif %}
+    {% if o.modifiers %}<dt>modifiers</dt><dd>{{ o.modifiers|map(m => (m.name ?? '') ~ ' ' ~ (m.type ?? '')|lower)|join(', ') }}</dd>{% endif %}
+    {% if o.constraints %}<dt>constraints</dt><dd>{{ o.constraints|map(c => c.type ?? c.name ?? '?')|join(', ') }}</dd>{% endif %}
+    {% if o.fcurves %}<dt>keys</dt><dd>{{ o.fcurves|length }} animated channel{{ o.fcurves|length == 1 ? '' : 's' }}</dd>{% endif %}
+    {% if o.drivers %}<dt>drivers</dt><dd>{{ o.drivers|length }}</dd>{% endif %}
+    {% if o.hide_render %}<dt>render</dt><dd>hidden</dd>{% endif %}
+</dl>
+
+<h2 style="margin-top:14px">Custom properties</h2>
+{% if o.custom_props %}
+    <dl>
+        {% for k, v in o.custom_props %}
+            {% set val = v.value is defined ? v.value : v %}
+            <dt><code>{{ k }}</code></dt><dd><code>{{ val is iterable ? val|json_encode : val }}</code>{% if v.type is defined %} <span class="note">{{ v.type|lower }}</span>{% endif %}</dd>
+        {% endfor %}
+    </dl>
+{% else %}
+    <p class="note" style="margin:0">None.</p>
+{% endif %}
+
+<details style="margin-top:14px">
+    <summary class="note">Raw <code>scene.object_inspect</code></summary>
+    <pre style="font:11px/1.4 ui-monospace,monospace;white-space:pre-wrap;max-height:300px;overflow:auto">{{ o|json_encode(constant('JSON_PRETTY_PRINT') b-or constant('JSON_UNESCAPED_SLASHES')) }}</pre>
+</details>

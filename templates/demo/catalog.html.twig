@@ -1,0 +1,82 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Catalog{% endblock %}
+
+{% block body %}
+<main class="page">
+    <h1>What this Baku has</h1>
+    <p class="sub">Baku has no window of its own. This page asks it: <code>session.list</code> for the sessions,
+        <code>scene.inspect</code> and <code>session.info</code> over each running session's socket, and
+        <code>asset.library</code> for the files nobody has open. Listing never wakes a parked session.
+        <span class="note">({{ list_ms|round }} ms)</span></p>
+
+    <section class="card">
+        <h2>Sessions {% if only_mine %}<span class="note" style="text-transform:none;letter-spacing:0">· this app's only (<a href="{{ path('app_catalog') }}">show all</a>)</span>{% else %}<span class="note" style="text-transform:none;letter-spacing:0">· <a href="{{ path('app_catalog', {only: 'mine'}) }}">this app's only</a></span>{% endif %}</h2>
+        <table class="grid">
+            <thead><tr><th>Session</th><th>State</th><th>File</th><th>Scene</th><th>Contents</th><th></th></tr></thead>
+            <tbody>
+            {% for s in sessions|filter(s => not only_mine or s.drivable) %}
+                <tr>
+                    <td>
+                        {% if s.running %}<a href="{{ path('app_scene', {session: s.name}) }}"><code>{{ s.name }}</code></a>{% else %}<code>{{ s.name }}</code>{% endif %}
+                        {% if s.drivable %}<span class="pill mine" title="BAKU_DEMO_SESSIONS: this app may render, seek and shut it down">this app</span>{% endif %}
+                        {% if s.name == constant('App\\Desk::LIBRARIAN') %}<br><span class="note">reads file indexes for the Files list</span>{% endif %}
+                    </td>
+                    <td><span class="pill{{ s.running ? ' running' }}">{{ s.state }}</span></td>
+                    {% if s.scene %}
+                        <td>{% if s.scene.blend %}{% if s.scene.title %}<b title="{{ s.scene.blend|short_path }}">{{ s.scene.title }}</b>{% else %}<code title="{{ s.scene.blend|short_path }}">{{ s.scene.blend|split('/')|last }}</code>{% endif %}{% else %}<span class="note">unsaved</span>{% endif %}{% if s.scene.dirty %} <span class="pill" title="Baku's dirty flag: the session differs from its file (a frame change counts)">unsaved state</span>{% endif %}{% if s.scene.stale %} <span class="pill mine" title="the file on disk is newer than what this session loaded">file rebuilt</span>{% endif %}</td>
+                        <td>f{{ s.scene.start }}–{{ s.scene.end }} · {{ s.scene.fps }} fps<br><span class="note">{{ s.scene.engine|replace({'BLENDER_': ''}) }} {{ s.scene.resolution|join('×') }}</span></td>
+                        <td class="chips">
+                            {% for type, n in s.scene.counts %}<span class="chip"><b>{{ n }}</b> {{ type|lower }}</span>{% endfor %}
+                            {% if s.scene.materials %}<span class="chip"><b>{{ s.scene.materials }}</b> materials</span>{% endif %}
+                        </td>
+                        <td style="white-space:nowrap">
+                            <a class="button" href="{{ path('app_scene', {session: s.name}) }}">Scene</a>
+                            {% if s.drivable and s.scene.cameras and s.scene.blend %}<a class="button primary" href="{{ path('app_room', {session: s.name}) }}">Monitors</a>{% endif %}
+                        </td>
+                    {% elseif s.error %}
+                        <td colspan="4" class="note">{{ s.error }}</td>
+                    {% else %}
+                        <td colspan="3" class="note">parked: its scene is on disk, not in memory</td>
+                        <td>{% if s.drivable %}<form class="inline" method="post" action="{{ path('app_wake', {session: s.name}) }}"><button>Wake</button></form>{% endif %}</td>
+                    {% endif %}
+                </tr>
+            {% else %}
+                <tr><td colspan="6" class="note">No sessions yet. Open a file below.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </section>
+
+    <section class="card">
+        <h2>Files</h2>
+        <p class="note" style="margin-top:0">The .blend files under <code>BAKU_DEMO_SCENES</code>. <b>Contents</b> reads one file's index without
+            opening it. <b>Open</b> loads it into a warm session of its own, which holds the whole scene in memory.</p>
+        <table class="grid">
+            <thead><tr><th>File</th><th>Size</th><th>Changed</th><th>Held by</th><th></th></tr></thead>
+            <tbody>
+            {% for b in blends %}
+                <tr{{ loop.index > 25 ? ' class="more" hidden' }}>
+                    <td>{% if b.title %}<a href="{{ path('app_file', {path: b.path}) }}"><b>{{ b.title }}</b></a> <span class="note">scene.blend</span>{% else %}<a href="{{ path('app_file', {path: b.path}) }}"><code>{{ b.label }}.blend</code></a>{% endif %}<br><span class="note" style="font-size:11px;overflow-wrap:anywhere">{{ b.path|short_path }}</span></td>
+                    <td>{{ (b.bytes / 1048576)|number_format(1) }} MB</td>
+                    <td>{{ b.mtime|date('Y-m-d H:i') }}</td>
+                    <td>{% if b.session %}<a href="{{ path('app_scene', {session: b.session}) }}"><code>{{ b.session }}</code></a>{% else %}<span class="note">no session</span>{% endif %}</td>
+                    <td style="white-space:nowrap">
+                        <a class="button" href="{{ path('app_file', {path: b.path}) }}">Contents</a>
+                        {% set holder = sessions|filter(x => x.name == b.session)|first %}
+                        {% if not b.session %}
+                            <form class="inline" method="post" action="{{ path('app_open') }}"><input type="hidden" name="path" value="{{ b.path }}"><button class="primary">Open</button></form>
+                        {% elseif holder and holder.drivable and holder.scene.stale %}
+                            <form class="inline" method="post" action="{{ path('app_open') }}"><input type="hidden" name="path" value="{{ b.path }}"><button class="primary">Reload</button></form>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% else %}
+                <tr><td colspan="5" class="note">No .blend files under BAKU_DEMO_SCENES.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% if blends|length > 25 %}<p style="margin:8px 0 0"><button type="button" onclick="document.querySelectorAll('tr.more').forEach(r => r.hidden = false); this.remove()">Show all {{ blends|length }} files</button></p>{% endif %}
+    </section>
+</main>
+{% endblock %}
