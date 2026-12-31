@@ -1,0 +1,22 @@
+# The project inventory's state machine. Place and transition names are constants in App\Workflow\ProjectWorkflow.
+# Add later steps (render stills, transcribe dialogue) as new places and transitions after "read".
+framework:
+    workflows:
+        project:
+            type: state_machine
+            marking_store:
+                type: method
+                property: marking
+            supports: [App\Entity\Project]
+            initial_marking: new
+            places: [new, fetched, read, failed]
+            transitions:
+                fetch:
+                    from: [new, fetched, read, failed]
+                    to: fetched
+                read_files:
+                    from: fetched
+                    to: read
+                fail:
+                    from: [new, fetched, read]
+                    to: failed

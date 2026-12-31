@@ -1,0 +1,38 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ project.label }}{% endblock %}
+{% block crumbs %}/ <a href="{{ path('app_projects') }}">Projects</a> / {{ project.label }}{% endblock %}
+
+{% block body %}
+<main class="page">
+    <h1>{{ project.label }}</h1>
+    <p class="sub" style="margin:0">
+        {% if project.githubSlug %}<a href="https://github.com/{{ project.githubSlug }}">{{ project.githubSlug }}</a>{% else %}<code>{{ project.url|short_path }}</code>{% endif %}
+        {% if project.branch %}· {{ project.branch }}{% endif %}{% if project.commit %} @ <code>{{ project.commit|slice(0, 12) }}</code>{% endif %}
+        · <span class="pill{{ project.marking == 'read' ? ' running' }}">{{ project.marking }}</span>
+        · license {{ project.license ?? 'unknown' }}
+        {% for k, v in project.provenance ?? {} %}· {{ k|replace({'_': ' '}) }} {{ v }} {% endfor %}
+    </p>
+    <p class="note" style="margin:2px 0 18px">{{ project.scannedAt ? 'Read ' ~ project.scannedAt|date('Y-m-d H:i') : 'Not read yet' }}{% if project.error %} · <b>{{ project.error }}</b>{% endif %}</p>
+
+    {% for f in project.blendFiles %}
+        {% set inv = f.inventory %}
+        <section class="card">
+            <h2 style="text-transform:none;letter-spacing:0">
+                {% set url = project.fileUrl(f.path) %}
+                {% if url %}<a href="{{ url }}"><code>{{ f.path }}</code></a>{% else %}<code>{{ f.path }}</code>{% endif %}
+                <span class="note">· {{ f.status }}{% if f.bytes %} · {{ (f.bytes / 1048576)|number_format(1) }} MB{% endif %}{% if f.blenderVersion %} · Blender {{ f.blenderVersion }}{% endif %}{% if f.sha256 %} · <span title="{{ f.sha256 }}">sha256 {{ f.sha256|slice(0, 10) }}</span>{% endif %}</span>
+            </h2>
+            {% if f.error %}
+                <p class="note" style="margin:0">{{ f.error }}</p>
+            {% elseif f.lfs %}
+                <p class="note" style="margin:0">Kept in Git LFS. The clone skips LFS downloads, so this is a pointer file and was not read.</p>
+            {% elseif inv %}
+                {{ include('project/_inventory.html.twig', {inv: inv}) }}
+            {% endif %}
+        </section>
+    {% else %}
+        <section class="card"><p class="note" style="margin:0">No .blend files{{ project.scannedAt ? ' found' : ' read yet: run bin/console app:project:scan ' ~ project.id }}.</p></section>
+    {% endfor %}
+</main>
+{% endblock %}

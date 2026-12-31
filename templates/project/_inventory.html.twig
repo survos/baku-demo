@@ -1,0 +1,64 @@
+{# One survos/blend Inventory (Inventory::toArray()): what the file holds, read without Blender. #}
+{% set collByName = {} %}
+{% for c in (inv.collections ?? []) %}{% set collByName = collByName|merge({(c.name): c}) %}{% endfor %}
+{% set objByName = {} %}
+{% for o in (inv.objects ?? []) %}{% set objByName = objByName|merge({(o.name): o}) %}{% endfor %}
+
+<div class="chips" style="margin-bottom:10px">{% for type, n in (inv.counts ?? []) %}<span class="chip"><b>{{ n }}</b> {{ type|lower }}</span>{% endfor %}</div>
+
+{% for s in (inv.scenes ?? []) %}
+    <p style="margin:6px 0"><b>Scene {{ s.name }}</b> <span class="note">f{{ (s.frame_start ?? null) }}–{{ (s.frame_end ?? null) }} · {{ (s.fps ?? null) }} fps · {{ (s.width ?? null) }}×{{ (s.height ?? null) }} ·
+        {{ (s.engine ?? '')|replace({'BLENDER_': ''}) }}{% if (s.camera ?? null) %} · camera {{ (s.camera ?? null) }}{% endif %}{% if (s.world ?? null) %} · world {{ (s.world ?? null) }}{% endif %}</span></p>
+    {% if (s.collection ?? null) %}
+        <details open><summary class="note">Collections</summary>
+            <ul class="tree">{{ _self.coll((s.collection ?? null), collByName, objByName, 0) }}</ul>
+        </details>
+    {% endif %}
+{% endfor %}
+
+{% if (inv.libraries ?? []) %}
+    <h3 style="margin:14px 0 6px;font-size:14px">Linked libraries <span class="note">{{ (inv.libraries ?? [])|length }}</span></h3>
+    <table class="grid"><thead><tr><th>Library</th><th>Path</th><th>Found</th><th>Links</th></tr></thead><tbody>
+    {% for l in (inv.libraries ?? []) %}
+        {% set found = l.found ?? null %}
+        <tr><td><code>{{ l.name }}</code></td><td><code>{{ l.path }}</code></td><td>{% if found is same as(false) %}<b>missing</b>{% elseif found %}yes{% else %}–{% endif %}</td>
+            <td class="chips">{% for n in (l.linked ?? [])|slice(0, 20) %}<span class="chip">{{ n }}</span>{% endfor %}{% if (l.linked ?? [])|length > 20 %}<span class="note">+{{ (l.linked ?? [])|length - 20 }}</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody></table>
+{% endif %}
+
+{% if (inv.images ?? []) %}
+    <h3 style="margin:14px 0 6px;font-size:14px">Images <span class="note">{{ (inv.images ?? [])|length }}</span></h3>
+    <table class="grid"><thead><tr><th>Image</th><th>Source</th><th>Path</th><th>State</th></tr></thead><tbody>
+    {% for i in (inv.images ?? []) %}
+        {% set state = i.packed ?? false ? 'packed' : ((i.source ?? '') == 'GENERATED' ? 'generated' : ((i.found ?? null) is same as(false) ? 'missing' : ((i.found ?? null) ? 'found' : '–'))) %}
+        <tr><td><code>{{ i.name }}</code></td><td class="note">{{ i.source ?? '' }}</td><td><code>{{ i.path ?? '' }}</code></td>
+            <td>{% if state == 'missing' %}<b>missing</b>{% else %}{{ state }}{% endif %}</td></tr>
+    {% endfor %}
+    </tbody></table>
+{% endif %}
+
+<details><summary class="note" style="margin-top:10px">Data-blocks by type · {{ (inv.datablocks ?? [])|length }}</summary>
+    {% set byType = {} %}
+    {% for d in (inv.datablocks ?? []) %}{% set byType = byType|merge({(d.type): (byType[d.type] ?? [])|merge([d.name ~ ((d.library ?? null) ? ' ← ' ~ (d.library ?? null) : '')])}) %}{% endfor %}
+    <table class="grid"><tbody>
+    {% for type, names in byType %}
+        <tr><td style="width:120px"><b>{{ type }}</b> <span class="note">{{ names|length }}</span></td>
+            <td class="chips">{% for n in names|slice(0, 60) %}<span class="chip">{{ n }}</span>{% endfor %}{% if names|length > 60 %}<span class="note">+{{ names|length - 60 }} more</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody></table>
+</details>
+
+{% macro coll(c, collByName, objByName, depth) %}
+    <li><b>{{ c.name }}</b>{% if (c.library ?? null) %} <span class="note">← {{ (c.library ?? null) }}</span>{% endif %} <span class="note">{{ (c.objects ?? [])|length }} object{{ (c.objects ?? [])|length == 1 ? '' : 's' }}</span>
+        {% if (c.objects ?? []) %}
+            <div class="chips" style="margin:2px 0 4px">
+                {% for n in (c.objects ?? [])|slice(0, 40) %}{% set o = objByName[n] ?? null %}<span class="chip" title="{{ o ? (o.type ?? null) ~ ((o.materials ?? []) ? ' · ' ~ (o.materials ?? [])|join(', ') : '') ~ ' · at ' ~ o.location|map(v => v|round(2))|join(', ') : '' }}">{{ n }}{% if o and (o.type ?? null) != 'MESH' %} <span class="note">{{ (o.type ?? null)|lower }}</span>{% endif %}</span>{% endfor %}
+                {% if (c.objects ?? [])|length > 40 %}<span class="note">+{{ (c.objects ?? [])|length - 40 }} more</span>{% endif %}
+            </div>
+        {% endif %}
+        {% if (c.children ?? []) and depth < 12 %}
+            <ul class="tree">{% for name in (c.children ?? []) %}{% if collByName[name] is defined %}{{ _self.coll(collByName[name], collByName, objByName, depth + 1) }}{% else %}<li><b>{{ name }}</b></li>{% endif %}{% endfor %}</ul>
+        {% endif %}
+    </li>
+{% endmacro %}
