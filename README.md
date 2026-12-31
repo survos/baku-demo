@@ -1,8 +1,16 @@
 # Baku demo: Tumble
 
 A small Symfony app that drives [Baku](https://github.com/anomalyco/baku), the warm headless Blender, entirely over
-a session's own socket, through [`survos/baku-bundle`](https://packagist.org/packages/survos/baku-bundle).
-It has no database, no Forgejo and no Lantern, just one scene and one page.
+a session's own socket. It uses three PHP packages:
+
+- [`survos/baku`](https://packagist.org/packages/survos/baku): the client. It runs `ba`, holds a .blend in a named
+  session, and talks to the session's socket (calls, `session.watch`, `scene.set_frame`).
+- [`survos/baku-contracts`](https://packagist.org/packages/survos/baku-contracts): the typed requests and replies the
+  client and bundle share.
+- [`survos/baku-bundle`](https://packagist.org/packages/survos/baku-bundle): the Symfony bundle. It provides the
+  `<twig:baku_camera>` component and its render route, scene checks, and the `baku:*` console commands.
+
+No database and no login: just one physics scene and one page that drives it.
 
 ![The demo page: the program monitor and one live monitor per camera, all rendered by the warm session, with the frame slider, baku:check findings and the baku:watch feed](docs/screenshot.jpg)
 
@@ -72,8 +80,8 @@ Baku is a warm headless Blender 5.3 with its own Blender inside, so you don't ne
 demo needs **0.7.5 exactly**:
 
 - `tumble.blend` was built with Baku 0.7.5 (`ba 0.7.5 (9664773 2026-12-18)`).
-- `scene/tumble.js` is Psychoscript, which Baku's `script.run` runs in 0.7.x. Baku's dev branch replaces Psychoscript
-  with Blood (`ba run`) and drops EEVEE, so neither the build script nor the default `eevee_fast` preset works there.
+- `scene/tumble.js` is Psychoscript (Baku 0.7.x's JavaScript front end to Blender's Python API), run by `script.run`.
+  Baku's dev branch replaces Psychoscript with Blood, its new compiled scripting language (`ba run`), and drops EEVEE, so neither the build script nor the default `eevee_fast` preset works there.
 
 Install it from the signed GitHub release:
 
@@ -158,9 +166,8 @@ An idle session also parks by itself after about 10 minutes, and the next page l
 
 ## The scene
 
-`assets/blend/tumble.blend` (about 14 MB) started as a **Baku rebuild of Bloodshot's Tumble film, not Bloodshot's
-own renderer.** Bloodshot is a Blood-native path tracer with no link to Baku, so its film can't be rendered over the
-RPC. The tray, floor, lights, glazes and push-in camera come from `films/tumble/tumble.blood`. The rest grew into a
+`assets/blend/tumble.blend` (about 14 MB) began as a rebuild of a short physics film, "Tumble": 16 pieces dropping
+into a wooden tray. The tray, floor, lights, glazes and slow push-in camera follow that film; the rest grew into a
 stress test of rigid-body physics in a warm session:
 
 - 150 pieces: boxes from cubes to slabs and bars, balls, cylinders, pyramids and wedges. Each has its own size

@@ -1,6 +1,6 @@
 // Tumble, rebuilt as a Blender scene for Baku (Psychoscript, run with `ba script.run --path scene/tumble.js`).
 //
-// It started from Bloodshot's films/tumble/tumble.blood (16 pieces, 6 s) and grew into a stress test: 150 boxes,
+// It started as a rebuild of a short film, Tumble (16 pieces, 6 s), and grew into a stress test: 150 boxes,
 // slabs, bars, balls, cylinders, pyramids and wedges, each with its own size, colour and finish (matte to mirror
 // metal), drop into a low wooden tray on a concrete floor over a minute of real gravity, faster as it goes, until the
 // pile spills over the walls. A slow push-in camera.
@@ -8,7 +8,7 @@
 // A piece waits as a kinematic body parked under the floor (no camera sees it there). Three frames before its drop
 // it jumps to its spot above the tray and holds still, then its kinematic flag goes off and gravity takes it, so it
 // starts from rest.
-// Bloodshot is Y-up; Blender is Z-up, so a Bloodshot point (x, y, z) lands at Blender (x, -z, y).
+// The film's layout is Y-up; Blender is Z-up, so a film point (x, y, z) lands at Blender (x, -z, y).
 // Run it in a fresh scene (session.reset), then rigid.solve keys every frame.
 
 const COUNT = 150;
@@ -25,7 +25,7 @@ function hash01(i, salt) {
   const x = (i * 2654435761 + salt * 40503 + 12345) % 1000003;
   return x / 1000003.0;
 }
-const B = (x, y, z) => [x, -z, y]; // Bloodshot Y-up -> Blender Z-up
+const B = (x, y, z) => [x, -z, y]; // film Y-up -> Blender Z-up
 
 const scene = C.scene;
 scene.render.fps = FPS;
@@ -231,7 +231,7 @@ for (let i = 0; i < COUNT; i++) {
   }
 }
 
-// Lights: a warm key card and a cool fill, as in the Bloodshot film.
+// Lights: a warm key card and a cool fill, as in the original film.
 function areaLight(name, pos, target, sx, sy, color, power) {
   const ld = D.lights.new(name, 'AREA');
   ld.shape = 'RECTANGLE';
